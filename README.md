@@ -21,9 +21,10 @@ make check            # pytest + ruff + mypy
 ## Where to look
 
 * `GDD.md` — the design document. Constants in it are authoritative.
-* `ROADMAP.md` — milestones; M1-M3 are complete.
+* `ROADMAP.md` — milestones; M1-M4 are complete.
 * `memory-bank/progress.md` — what each milestone changed and why.
 * `.clinerules` — the tier boundaries and the TDD workflow.
+* `apps/daykeeper-world/PROTOCOL.md` — the M4 JSON wire contract for the M5 client.
 
 Milestone 1 evidence:
 
@@ -35,6 +36,19 @@ Milestone 3 evidence:
 
 ```bash
 .venv/bin/python -m daykeeper_world.cli.demo_m3
+```
+
+Milestone 4 evidence:
+
+```bash
+.venv/bin/python -m daykeeper_world.cli.demo_m4
+```
+
+The live hub (health/status only in M4; the browser UI lands in M5):
+
+```bash
+make run-server
+# curl http://127.0.0.1:8000/health
 ```
 
 ## Warning: two packages are called `glyphlang`

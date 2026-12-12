@@ -19,17 +19,20 @@ Live local LLM inference, serverless WebRTC browser meshes, and physical LoRa/ES
 
 ## Active v1 Path
 
-- [x] **Milestone 3 — Tier 1 Cybernetic Harness (`scicyber`)**
+- [x] **Milestone 3 (`d528728`) — Tier 1 Cybernetic Harness (`scicyber`)**
   - `TopologyState` in Tier 1 (`scicyber/topology.py`); `snapshot_to_topology` in Tier 2 (`shamanic_engine/adapter.py`), importing Tier 0 `BiomeSnapshot` and Tier 1 `TopologyState`.
   - `HyperspaceAlphaController`: `Habit` / `Optimal` / `Turbulence` regime classifier and continuous steering gain `alpha` with strict `alpha = 0.0` bypass on technical queries.
   - `GlyphRuleSet` + bounded retry/backoff loop (`scicyber/harness.py`) with injected `sleep_fn` (zero wall-clock sleeps in tests).
   - `SteerableModelBackend` protocol, deterministic `MockSteerableBackend` (injected `random.Random`), canonical JSONL `StepTrace` logging, and fresh-subprocess import isolation test.
   - **Exit gate:** `make check` green, deterministic `StepTrace` replay verified, zero Tier 2/3 or ML imports in `scicyber`.
 
-- [ ] **Milestone 4 — Tier 3 Live Multiplayer Hub (`apps/daykeeper-world`)**
-  - FastAPI WebSocket room server hosting up to 7 human seats (3 valleys + playable Human Trickster) with deterministic seat scaling for 1–3 player tests.
-  - Server-side beat clock, latency-forgiving interlock window, musical behavioral analyzer (phase coherence, turn-taking, dominance, motif entropy), live `GL-HONEST-06` gating, and SQLite `oral_archive` for Generation II `ClayTablet` persistence.
-  - **Exit gate:** Multi-client WebSocket integration tests green; full crisis -> feast -> *Wayeb'* -> *Trecena* tablet firing proven via scripted client test.
+- [x] **Milestone 4 — Tier 3 Live Multiplayer Hub (`apps/daykeeper-world`)**
+  - FastAPI `/ws/room/{room_id}` JSON hub plus `/health` and `/api/tablets`; 7 seats (two per valley + playable Human Trickster) with deterministic 1–7 scaling, opaque `seat_token` reconnects and grace holds; room create/reset by `room_id`.
+  - Pure 16-beat `analyzer.py`: phase coherence (answers-only, `5/6` locked), turn-taking balance, dominance with acoustic damping hint, motif entropy, fracture; all timing manual/injected (zero wall-clock sleeps).
+  - `session.py` bridges live metrics into `WorldRunner`, `snapshot_to_topology` and `HyperspaceAlphaController`; Tier 0/2 `GL-HONEST-06` gating with structured feedback; legal glyphs per seat on every state broadcast; glyphs mutate the next day and broadcast; *Wayeb'* Trecena fires sealed `ClayTablet`s.
+  - Room-scoped SQLite `ArchiveStore` (canonical payload, full SHA-256, sealed hash, parent lineage, timestamp, verified) bootstraps new sessions and serves lineage over HTTP.
+  - **Exit gate:** 403 tests, `ruff` + `mypy packages apps` clean, `demo_m4` evidence, and a multi-client `TestClient` arc proving drought → legal `OFFER_FEAST` relief → *Wayeb'* window → *Trecena* Generation II tablet → SQLite persistence deterministically with zero sleeps.
+  - M4 wire contract: `apps/daykeeper-world/PROTOCOL.md` (the M5 `MeshTransport` seam).
 
 - [ ] **Milestone 5 — Tier 3 Zero-Install Sensory Client (`web/index.html`)**
   - Single-file, zero-npm HTML5 Canvas 2D + WebAudio client runnable offline in any modern browser.

@@ -1,0 +1,151 @@
+"""Multi-client WebSocket hub: join, seats, fan-out, reconnects, guards."""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+from pathlib import Path
+
+import pytest
+from daykeeper_world.config import ServerConfig
+from daykeeper_world.server import create_app
+from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
+
+
+def _config(tmp_path: Path, **over: object) -> ServerConfig:
+    counter = 0
+
+    def tokens() -> str:
+        nonlocal counter
+        counter += 1
+        return f"tok{counter}"
+
+    base: dict[str, object] = {
+        "seed": 11,
+        "start_day": 348,
+        "manual_clock": True,
+        "archive_path": tmp_path / "hub.sqlite",
+        "token_factory": tokens,
+    }
+    base.update(over)
+    return ServerConfig(**base)  # type: ignore[arg-type]
+
+
+def _until(socket: object, kind: str, limit: int = 64) -> dict[str, object]:
+    for _ in range(limit):
+        message = socket.receive_json()  # type: ignore[attr-defined]
+        if message["t"] == kind:
+            return message
+    raise AssertionError(f"no {kind!r} frame within {limit} messages")
+
+
+def test_health_and_empty_tablets(tmp_path: Path) -> None:
+    with TestClient(create_app(_config(tmp_path))) as client:
+        health = client.get("/health").json()
+        assert health["status"] == "ok" and health["protocol"] == 1
+        assert health["rooms"] == []
+        assert client.get("/").json()["service"] == "daykeeper-world"
+        assert client.get("/api/tablets").json() == {"count": 0, "tablets": []}
+
+
+def test_join_grants_a_seat_and_broadcasts_state(tmp_path: Path) -> None:
+    with TestClient(create_app(_config(tmp_path))) as client, client.websocket_connect(
+        "/ws/room/r1"
+    ) as socket:
+        socket.send_json({"t": "join", "name": "Uma"})
+        welcome_frame = socket.receive_json()
+        assert welcome_frame["t"] == "welcome"
+        assert welcome_frame["seat"] == 0
+        assert welcome_frame["seat_token"] == "tok1"
+        assert welcome_frame["biome"] == "river_clay"
+        state = _until(socket, "state")
+        assert state["seats"][0]["connected"] is True
+        assert "offer_feast" in state["seats"][0]["legal"]
+
+
+def test_three_clients_take_deterministic_seats_and_hear_notes(
+    tmp_path: Path,
+) -> None:
+    with TestClient(create_app(_config(tmp_path))) as client, contextlib.ExitStack() as stack:
+        sockets = []
+        welcomes = []
+        for name in ("Uma", "Kal", "Nim"):
+            socket = stack.enter_context(client.websocket_connect("/ws/room/r1"))
+            socket.send_json({"t": "join", "name": name})
+            welcomes.append(socket.receive_json())
+            sockets.append(socket)
+        assert [welcome["seat"] for welcome in welcomes] == [0, 1, 2]
+
+        sockets[0].send_json({"t": "note", "stone": 3})
+        for socket in sockets:
+            note = _until(socket, "note")
+            assert note["seat"] == 0 and note["stone"] == 3
+            assert note["beat_phase"] == 0
+
+
+def test_manual_tick_closes_a_day_and_broadcasts_state(tmp_path: Path) -> None:
+    with TestClient(create_app(_config(tmp_path))) as client, client.websocket_connect(
+        "/ws/room/r1"
+    ) as socket:
+        socket.send_json({"t": "join", "name": "Uma"})
+        socket.receive_json()
+        _until(socket, "state")
+        response = client.post("/api/rooms/r1/tick", params={"beats": 16})
+        assert response.status_code == 200
+        payload = response.json()
+        assert payload["beats"] == 16 and len(payload["days"]) == 1
+        assert payload["days"][0]["day"] == 349
+        state = _until(socket, "state")
+        assert state["day"] == 349
+
+
+def test_token_reclaims_the_same_seat_after_reconnect(tmp_path: Path) -> None:
+    with TestClient(create_app(_config(tmp_path))) as client:
+        with client.websocket_connect("/ws/room/r1") as first:
+            first.send_json({"t": "join", "name": "Uma"})
+            token = first.receive_json()["seat_token"]
+        with client.websocket_connect("/ws/room/r1") as again:
+            again.send_json({"t": "join", "name": "Uma", "seat_token": token})
+            welcome_frame = again.receive_json()
+            assert welcome_frame["seat"] == 0
+            assert welcome_frame["reconnected"] is True
+
+
+def test_room_full_is_refused_cleanly(tmp_path: Path) -> None:
+    with TestClient(create_app(_config(tmp_path, capacity=2))) as client:
+        with client.websocket_connect("/ws/room/r1") as a:
+            a.send_json({"t": "join", "name": "A"})
+            a.receive_json()
+        with client.websocket_connect("/ws/room/r1") as b:
+            b.send_json({"t": "join", "name": "B"})
+            b.receive_json()
+        with client.websocket_connect("/ws/room/r1") as c:
+            c.send_json({"t": "join", "name": "C"})
+            error_frame = c.receive_json()
+            assert error_frame["code"] == "room_full"
+            with pytest.raises(WebSocketDisconnect):
+                c.receive_json()
+
+
+def test_malformed_frame_does_not_kill_the_socket(tmp_path: Path) -> None:
+    with TestClient(create_app(_config(tmp_path))) as client, client.websocket_connect(
+        "/ws/room/r1"
+    ) as socket:
+        socket.send_json({"t": "join", "name": "Uma"})
+        socket.receive_json()
+        _until(socket, "state")
+        socket.send_text("not json")
+        error_frame = _until(socket, "error")
+        assert error_frame["code"] == "malformed"
+        socket.send_json({"t": "ping"})
+        assert _until(socket, "pong")["t"] == "pong"
+
+
+def test_tick_is_disabled_without_manual_clock(tmp_path: Path) -> None:
+    async def never(_delay: float) -> None:
+        await asyncio.Event().wait()
+
+    config = _config(tmp_path, manual_clock=False, sleep_fn=never)
+    with TestClient(create_app(config)) as client:
+        assert client.post("/api/rooms/r1/tick").status_code == 409

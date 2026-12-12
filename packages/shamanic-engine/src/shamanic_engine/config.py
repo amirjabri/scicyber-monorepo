@@ -93,6 +93,37 @@ class Covenant:
 
 
 @dataclass(frozen=True)
+class Circle:
+    """The Singing Circle analyzer and its trust coefficients.
+
+    These are balance data, so they live in ``configs/balance_v1.yaml`` and are
+    loaded here rather than hardcoded in Tier 3.
+    """
+
+    window_beats: int
+    interlock_gap_min: int
+    interlock_gap_max: int
+    interlock_optimal_min: int
+    interlock_optimal_max: int
+    interlock_grace_beats: int
+    interlock_grace_weight: float
+    complementary_steps: tuple[int, ...]
+    fracture_density: float
+    habit_entropy_max: float
+    dominance_threshold: float
+    damping_balance_max: float
+    damping_depth: float
+    damping_min_gain: float
+    interlock_trust_gain: float
+    fracture_trust_penalty: float
+    dominance_trust_penalty: float
+    warn_trust_gain: float
+    bridge_gain: float
+    max_notes_per_seat_per_window: int
+    max_glyphs_per_seat_per_window: int
+
+
+@dataclass(frozen=True)
 class Concrescence:
     """Pillar weights and the Trecena gate thresholds."""
 
@@ -125,6 +156,7 @@ class BalanceConfig:
     relief: Relief
     meme_fitness: MemeFitness
     covenant: Covenant
+    circle: Circle
     concrescence: Concrescence
     monte_carlo: MonteCarlo
 
@@ -240,6 +272,43 @@ def load_balance_config(path: Path | str | None = None) -> BalanceConfig:
             clash_threshold=_number(section, "clash_threshold", "covenant"),
         )
 
+    def _circle() -> Circle:
+        section = _section(document, "circle")
+        raw_steps = section.get("complementary_steps")
+        if not isinstance(raw_steps, list) or not raw_steps:
+            raise ConfigError(
+                "circle.complementary_steps must be a non-empty list of integers"
+            )
+        return Circle(
+            window_beats=_integer(section, "window_beats", "circle"),
+            interlock_gap_min=_integer(section, "interlock_gap_min", "circle"),
+            interlock_gap_max=_integer(section, "interlock_gap_max", "circle"),
+            interlock_optimal_min=_integer(section, "interlock_optimal_min", "circle"),
+            interlock_optimal_max=_integer(section, "interlock_optimal_max", "circle"),
+            interlock_grace_beats=_integer(section, "interlock_grace_beats", "circle"),
+            interlock_grace_weight=_number(section, "interlock_grace_weight", "circle"),
+            complementary_steps=tuple(int(step) for step in raw_steps),
+            fracture_density=_number(section, "fracture_density", "circle"),
+            habit_entropy_max=_number(section, "habit_entropy_max", "circle"),
+            dominance_threshold=_number(section, "dominance_threshold", "circle"),
+            damping_balance_max=_number(section, "damping_balance_max", "circle"),
+            damping_depth=_number(section, "damping_depth", "circle"),
+            damping_min_gain=_number(section, "damping_min_gain", "circle"),
+            interlock_trust_gain=_number(section, "interlock_trust_gain", "circle"),
+            fracture_trust_penalty=_number(section, "fracture_trust_penalty", "circle"),
+            dominance_trust_penalty=_number(
+                section, "dominance_trust_penalty", "circle"
+            ),
+            warn_trust_gain=_number(section, "warn_trust_gain", "circle"),
+            bridge_gain=_number(section, "bridge_gain", "circle"),
+            max_notes_per_seat_per_window=_integer(
+                section, "max_notes_per_seat_per_window", "circle"
+            ),
+            max_glyphs_per_seat_per_window=_integer(
+                section, "max_glyphs_per_seat_per_window", "circle"
+            ),
+        )
+
     def _concrescence() -> Concrescence:
         section = _section(document, "concrescence")
         raw_weights = section.get("weights")
@@ -283,6 +352,7 @@ def load_balance_config(path: Path | str | None = None) -> BalanceConfig:
         relief=_relief(),
         meme_fitness=_meme_fitness(),
         covenant=_covenant(),
+        circle=_circle(),
         concrescence=_concrescence(),
         monte_carlo=_targets(),
     )
@@ -292,6 +362,7 @@ __all__ = [
     "DEFAULT_PATH",
     "SCHEMA_VERSION",
     "BalanceConfig",
+    "Circle",
     "Concrescence",
     "ConfigError",
     "Covenant",

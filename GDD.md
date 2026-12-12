@@ -33,7 +33,7 @@ Strict DAG: lower tiers never import upper tiers.
 | **Tier 0** | `glyphlang` | Python 3.11+ stdlib only | Frozen contracts (`SCHEMA_VERSION = "1.0"`), 32-byte `MeshBeacon` codec, dual-phase RTA invariants, *Wayeb'* covenant rewrites, `GlyphUtterance`/`ClayTablet`, 16x16 polar dihedral loom codec |
 | **Tier 1** | `scicyber` | `glyphlang` (optional `[torch]`, `[llm]`) | Pure-Python Jacobi eigensolver, Graph Laplacian Fiedler unity ($\tilde{\lambda}_2$), 4-pillar Empirical Concrescence ($\mathcal{N}$), Ingression Velocity ($\dot{\mathcal{N}}$), 4D Participation Ratio ($D_{\text{eff}}$), regime-gated middle-layer LLM steering (`HyperspaceAlphaController`), SunVox/WebAudio sensory mapping |
 | **Tier 2** | `shamanic-engine` | `glyphlang`, `scicyber`, `PyYAML` | Deterministic seeded `WorldRunner`, Maya Daykeeper calendar, 3-biome coupled-map lattice, asymmetric $N \times N$ trust graph, 5-norm replicator meme ecology, beat-quantized `SingingCircleSession`, SQLite `oral_archive.py` with the 13-day *Trecena* Kiln Gate |
-| **Tier 3** | `daykeeper-world` | all three, `fastapi`, `uvicorn` | FastAPI WebSocket rooms (`/ws/circle/{room_code}`, `/ws/world/{room_code}`), zero-text HTML/WebAudio client, ESP32-S3 LoRa firmware contract, DFHack Lua bridge, CLI Monte Carlo / steering calibration runners |
+| **Tier 3** | `daykeeper-world` | all three, `fastapi`, `uvicorn` | FastAPI room hub (`/ws/room/{room_id}`), zero-text HTML/WebAudio client (M5), ESP32-S3 LoRa firmware contract, DFHack Lua bridge, CLI Monte Carlo / steering calibration runners |
 
 ## 3. Core Gameplay Mechanics
 
@@ -99,7 +99,7 @@ $$\mathbf{h}'_t = \frac{\|\mathbf{h}_t\|_2}{\|\mathbf{h}_t + \alpha \mathbf{v}\|
 ## 6. Finalized Configuration & Core Contracts
 
 ### 6.1 Frozen balance configuration
-`configs/balance_v1.yaml` is the single source of tuning constants: `allee_cliff 0.30`, `regrowth_rate 0.14`, `carrying_capacity 1.00`, `spoilage_rate 0.28`, `harvest_rate 0.10`, `famine_threshold 0.40`; `fiedler_cut_threshold 0.35`, `ego_drift_rate 0.03`, `feast_trust_gain 0.08`, `hoard_asymmetry_penalty 0.12`; `replicator_dt 0.18`, `inter_biome_diffusion 0.06`, `wayeb_synergy_boost 0.35`; `concrescence.weights [0.28, 0.24, 0.24, 0.24]`, `ema_alpha 0.30`, `trecena_min_positive_days 10`, `trecena_min_net_growth 0.04`, `trecena_min_d_eff 2.40`; Monte Carlo targets: survival `0.35-0.60`, crisis `0.15-0.35`. No ecological, social or meme constant may be hardcoded in a `.py` file. Tier 1 steering and retry constants are the exception in form only: because Tier 1 cannot read YAML, they live as frozen stdlib defaults in `ControllerConfig` and `RetryConfig`, and are recorded in §8.
+`configs/balance_v1.yaml` is the single source of tuning constants: `allee_cliff 0.30`, `regrowth_rate 0.14`, `carrying_capacity 1.00`, `spoilage_rate 0.28`, `harvest_rate 0.10`, `famine_threshold 0.40`; `fiedler_cut_threshold 0.35`, `ego_drift_rate 0.03`, `feast_trust_gain 0.08`, `hoard_asymmetry_penalty 0.12`; `replicator_dt 0.18`, `inter_biome_diffusion 0.06`, `wayeb_synergy_boost 0.35`; `concrescence.weights [0.28, 0.24, 0.24, 0.24]`, `ema_alpha 0.30`, `trecena_min_positive_days 10`, `trecena_min_net_growth 0.04`, `trecena_min_d_eff 2.40`; the M4 Singing Circle section `circle` (`window_beats 16`, interlock gaps `1..4` with one grace beat at weight `0.50`, complementary steps `[2,3]`, `fracture_density 0.60`, `dominance_threshold 0.45`, `damping_balance_max 0.70`, `damping_depth 0.60`, `damping_min_gain 0.35`, trust gains `0.02/0.02/0.01/0.02`, `bridge_gain 0.10`, `max_notes_per_seat_per_window 8`, `max_glyphs_per_seat_per_window 1`); Monte Carlo targets: survival `0.35-0.60`, crisis `0.15-0.35`. No ecological, social or meme constant may be hardcoded in a `.py` file. Tier 1 steering and retry constants are the exception in form only: because Tier 1 cannot read YAML, they live as frozen stdlib defaults in `ControllerConfig` and `RetryConfig`, and are recorded in §8.
 
 ### 6.2 32-byte hardware wire contract (`glyphlang/contracts.py`)
 `BEACON_MAGIC = b"SCYC"`, `BEACON_FMT = "!4sHBB4B3Bb3BH3s6sH"` -- `4s(magic) + H(day) + B(biome|wayeb) + B(N) + 4B(G,B,S,D) + 3B(loom_seed) + b(dN) + 3B(Deff,Fiedler,Phi) + H(covenant_mask) + 3s(motif) + 6s(node_id) + H(crc16)`. Exactly **32 bytes**, CRC-16/CCITT-FALSE. The contract is the byte stream: `unpack(pack(x)).pack() == pack(x)`.
@@ -167,3 +167,53 @@ surplus settles at `0.3571` (= `0.10 / 0.28`). A biome seeded at `eco 0.20`,
 6. **Truth seam.** Tier 1's `GlyphRuleSet` validates an opaque JSON object (`symbol`, `tones`, `fields`) and accepts only when its bound `TruthValidator` returns OK. Tier 2's `glyphlang_truth_validator` maps that object to `GlyphUtterance`/`BiomeSnapshot` and calls `validate_utterance`; this is how `GL-HONEST-06` is enforced without Tier 1 naming a domain entity or importing `BiomeSnapshot`.
 7. **Adapter mapping.** `snapshot_to_topology` sets `lambda_2` from the Fiedler telemetry (clamped to `[0, 2]`), `d_eff` from the snapshot or the four-signal participation ratio when the snapshot carries `0.0`, `coherence` from mean trust (falling back to the weakest cut), `novelty` from `novelty_n`, and `strain` from `max(1 - eco, famine_stress, clash_phi)` unless supplied explicitly. Early in a run the starting surpluses are below `famine_threshold`, so `famine_stress = 1.0` and the adapter honestly reports turbulence; the synthetic regime sweep in `demo_m3` exercises the other bands.
 8. **Retry and trace.** `RetryConfig` defaults to `max_retries = 2`, delays `0.25 s` then `0.50 s` (capped at `4.0 s`), `alpha <- 0.65 alpha`, and a `0.10` step-down after consecutive tone/dominance rejections. Exhaustion returns a structured `HarnessOutcome(accepted=False, ...)` and never raises. `StepTrace` is canonical JSONL (`sort_keys=True`, compact separators), one line per attempt, with topology values, regime, gain, candidate, verdict and reason. Two fresh interpreters produce byte-identical traces and the global `random` state is unchanged because the mock backend uses only its injected `random.Random(seed)`.
+
+### M4 implementation notes (Tier 3 live hub)
+
+9. **Room and seats.** Seven seats in fixed order: `river_clay`, `brine_flats`,
+   `oak_ridge` (first slot each), the same three valleys (second slot), then the
+   playable Human Trickster at seat 6 (home ridge). Joins take the lowest free
+   seat, so 1–3 players always cover all three valleys, 4–6 fill the second
+   slots, and the Trickster enters last. `seat_token` is opaque; a disconnect
+   holds the seat for `reconnect_grace_s`, and a token reconnect reclaims it.
+10. **Server beat clock.** One 16-beat ritual window is one world day. `BeatClock`
+    is a pure counter; production sleeps only through the injected
+    `ServerConfig.sleep_fn`, while tests set `manual_clock=True` and use
+    `POST /api/rooms/{room_id}/tick?beats=n`. No wall-clock sleep exists in the
+    analyzer, session, rooms, archive or server modules.
+11. **Locked analyzer wording.** `phase_coherence = Σ answer weights / notes`,
+    counting **answers only** (a chain of six notes answered five times scores
+    `5/6 = 0.833`). A note answers a different seat when the cyclic gap is
+    `1..4`; gap `5` is accepted once at `grace_weight = 0.50`; gap `0` is a
+    collision. Notes are analysed in `(beat_phase, seat, arrival)` order, so
+    arrival order cannot change a metric. Other pillars: turn-taking balance is
+    `H(seat counts)/ln(K)`, motif entropy is `H(stone counts)/ln(5)`,
+    non-dominance is `1 - clamp((share - 1/K)/(1 - 1/K))`. Fracture is
+    `density > 0.60` or any collision; damping requires `share >= 0.45` and
+    `balance <= 0.70`, with `gain = max(0.35, 1 - 0.60·excess)`.
+12. **Live bridge (M4 proxy).** `novelty_n = bloom`, an EMA (`concrescence.ema_alpha`)
+    of the weighted four-pillar mean using `concrescence.weights`;
+    `velocity_dn = bloom_t - bloom_{t-1}`; `d_eff` is the Tier 1 participation
+    ratio of the four behavioral pillars. The adapter's input coherence is the
+    circle's mean trust, `lambda_2` is the world trust graph's Fiedler value, and
+    the explicit strain is `max(1 - mean_eco, clash_phi, normalized_dominance,
+    fracture)`; famine is reported per biome and drives glyph availability rather
+    than being double-counted as controller strain. Until Tier 1's `concrescence`
+    module lands, this bloom is an explicitly documented proxy (M6 replaces it).
+13. **Glyph effects (D8).** `offer_feast` forces the next `WorldRunner.step_day`
+    feast (the only Tier 2 seam, `feast: bool | None = None`; `None` preserves
+    M2/M3 replay digests); `warn_drought` is informational (next-day warnings and
+    one-sided trust from the warned valley) and never conjures food;
+    `request_bridge` lifts the weakest world cut by `bridge_gain`;
+    `call_mirror` symmetrises the worst schism; `propose_covenant` (wire alias
+    `seal_covenant`) pre-synthesises the canonical clash pair. Every glyph is
+    validated through Tier 1 `GlyphRuleSet` + Tier 2 `glyphlang_truth_validator`
+    first (GL-HONEST-06), then by server availability. One glyph per seat per
+    window; availability is recomputed on every state broadcast for M5's icons.
+14. **Hub archive.** Tier 3 `ArchiveStore` keeps a room-scoped `oral_archive`
+    table (canonical `ClayTablet` payload, full payload SHA-256, sealed hash,
+    parent lineage hash, timestamp, verified flag) and leaves Tier 2's frozen M1
+    `OralArchive` untouched. A new session bootstraps the newest tablet's
+    skills/lineage/title; a fired tablet's `parent_hash` continues the chain. At
+    most one tablet fires per Wayeb' window, after `evaluate_trecena` and the
+    Kiln Gate both pass.

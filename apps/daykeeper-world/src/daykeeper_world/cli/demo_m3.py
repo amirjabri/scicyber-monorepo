@@ -18,9 +18,12 @@ from scicyber import (
     ControllerConfig,
     GlyphRuleSet,
     Harness,
+    HarnessOutcome,
     HyperspaceAlphaController,
     MockSteerableBackend,
     RetryConfig,
+    SteeringDecision,
+    StepTrace,
     TopologyState,
     TruthContext,
     write_step_trace,
@@ -62,7 +65,7 @@ def _proposal(intent: IntentGlyph, day: int, **extra: object) -> str:
     )
 
 
-def _topology(snapshot: dict, config) -> tuple[BiomeSnapshot, object]:
+def _topology(snapshot: dict, config) -> tuple[BiomeSnapshot, TopologyState]:
     biomes = snapshot["biomes"]
     river = next(biome for biome in biomes if biome["name"] == "river_clay")
     novelty = sum(
@@ -118,8 +121,8 @@ def main() -> int:
         sleep_fn=lambda _delay: None,
     )
 
-    rows: list[tuple[int, object, object, object]] = []
-    traces = []
+    rows: list[tuple[int, TopologyState, SteeringDecision, HarnessOutcome]] = []
+    traces: list[StepTrace] = []
     before = random.getstate()
     for _ in range(DAYS):
         snapshot = runner.step_day()

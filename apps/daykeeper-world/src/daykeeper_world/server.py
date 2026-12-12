@@ -1,0 +1,387 @@
+"""FastAPI hub: one JSON WebSocket per room, health and tablet-lineage HTTP.
+
+The M5 browser client is deliberately absent: this milestone serves only the
+transport, the state snapshots and the archive. Every route is ``async def`` so
+it runs on the event loop that owns the sessions and the single SQLite
+connection; a sync ``def`` route would be dispatched to a threadpool and race
+both. The production beat pump sleeps only through the injected
+``ServerConfig.sleep_fn``; tests use ``manual_clock`` and ``/tick``.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager, suppress
+from dataclasses import asdict
+from typing import Any
+
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi.responses import JSONResponse
+from shamanic_engine import load_balance_config
+
+from . import __version__
+from .archive_store import ArchiveStore, TabletRecord
+from .config import ServerConfig
+from .rooms import RoomRegistry
+from .session import RoomSession
+from .wire import (
+    ErrorCode,
+    Glyph,
+    Join,
+    Leave,
+    Note,
+    Ping,
+    Reset,
+    WireError,
+    bye,
+    decode_client_message,
+    error,
+    glyph_event,
+    note_event,
+    pong,
+    reject,
+    welcome,
+)
+
+WIRE_VERSION = 1
+
+
+class RoomHub:
+    """The live sockets of every room, keyed by room then seat."""
+
+    def __init__(self) -> None:
+        self.connections: dict[str, dict[int, WebSocket]] = {}
+
+    def register(self, room_id: str, seat: int, socket: WebSocket) -> None:
+        self.connections.setdefault(room_id, {})[seat] = socket
+
+    def unregister(self, room_id: str, seat: int) -> None:
+        room = self.connections.get(room_id)
+        if room is None:
+            return
+        room.pop(seat, None)
+        if not room:
+            self.connections.pop(room_id, None)
+
+    def socket_for(self, room_id: str, seat: int) -> WebSocket | None:
+        return self.connections.get(room_id, {}).get(seat)
+
+    async def send(self, socket: WebSocket, payload: dict[str, Any]) -> bool:
+        try:
+            await socket.send_json(payload)
+            return True
+        except (RuntimeError, WebSocketDisconnect):
+            return False
+
+    async def broadcast(self, room_id: str, payload: dict[str, Any]) -> None:
+        for seat, socket in sorted(dict(self.connections.get(room_id, {})).items()):
+            if not await self.send(socket, payload):
+                self.unregister(room_id, seat)
+
+    async def close_room(self, room_id: str, reason: str) -> None:
+        for seat, socket in sorted(dict(self.connections.get(room_id, {})).items()):
+            await self.send(socket, bye(reason))
+            with suppress(RuntimeError, WebSocketDisconnect):
+                await socket.close(code=1000)
+            self.unregister(room_id, seat)
+
+
+async def _pump(
+    config: ServerConfig,
+    registry: RoomRegistry,
+    hub: RoomHub,
+) -> None:
+    """Production beat pump; never started under ``manual_clock``."""
+    while True:
+        await config.sleep_fn(config.beat_interval_s)
+        for room_id in registry.room_ids():
+            room = registry.rooms[room_id]
+            session = room.session
+            if session is None or room.connected_count() == 0:
+                continue
+            async with room.lock:
+                for outcome in session.advance_beats(1):
+                    await hub.broadcast(room_id, outcome.state)
+                    if outcome.tablet_event is not None:
+                        await hub.broadcast(room_id, outcome.tablet_event)
+
+
+def create_app(config: ServerConfig | None = None) -> FastAPI:
+    """Build the hub app. No filesystem or loop work happens until startup."""
+    settings = config or ServerConfig.from_env()
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        balance = load_balance_config(settings.config_path)
+        archive = ArchiveStore(settings.archive_path, clock_fn=settings.wall_clock_fn)
+
+        def session_factory(room_id: str, seat_views: Any) -> RoomSession:
+            return RoomSession(
+                room_id,
+                seat_views,
+                config=settings,
+                balance=balance,
+                archive=archive,
+            )
+
+        registry = RoomRegistry(settings, session_factory)
+        hub = RoomHub()
+        app.state.config = settings
+        app.state.registry = registry
+        app.state.hub = hub
+        app.state.archive = archive
+        pump = None
+        if not settings.manual_clock:
+            pump = asyncio.create_task(_pump(settings, registry, hub))
+        try:
+            yield
+        finally:
+            if pump is not None:
+                pump.cancel()
+                with suppress(asyncio.CancelledError):
+                    await pump
+            archive.close()
+
+    app = FastAPI(title="daykeeper-world", version=__version__, lifespan=lifespan)
+
+    @app.get("/")
+    async def root() -> dict[str, object]:
+        return {
+            "service": "daykeeper-world",
+            "status": "ok",
+            "protocol": WIRE_VERSION,
+            "health": "/health",
+        }
+
+    @app.get("/health")
+    async def health() -> dict[str, object]:
+        registry: RoomRegistry = app.state.registry
+        payload = registry.health()
+        payload["version"] = __version__
+        payload["protocol"] = WIRE_VERSION
+        return payload
+
+
+    @app.get("/api/tablets")
+    async def tablets(
+        room_id: str | None = None, hash: str | None = None
+    ) -> JSONResponse:
+        store: ArchiveStore = app.state.archive
+        records: list[TabletRecord]
+        try:
+            records = store.lineage(hash) if hash is not None else store.records(room_id)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        return JSONResponse(
+            {"count": len(records), "tablets": [asdict(record) for record in records]}
+        )
+
+    @app.post("/api/rooms/{room_id}/tick")
+    async def tick(room_id: str, beats: int = 1) -> JSONResponse:
+        settings: ServerConfig = app.state.config
+        registry: RoomRegistry = app.state.registry
+        hub: RoomHub = app.state.hub
+        if not settings.manual_clock:
+            raise HTTPException(
+                status_code=409, detail="manual ticks are disabled on this server"
+            )
+        room = registry.get(room_id)
+        if room is None:
+            raise HTTPException(status_code=404, detail="unknown room")
+        session = room.session
+        if session is None:
+            raise HTTPException(status_code=409, detail="the room has no session yet")
+        if not 1 <= int(beats) <= 128:
+            raise HTTPException(status_code=400, detail="beats must be in 1..128")
+        async with room.lock:
+            outcomes = session.advance_beats(int(beats))
+            for outcome in outcomes:
+                await hub.broadcast(room_id, outcome.state)
+                if outcome.tablet_event is not None:
+                    await hub.broadcast(room_id, outcome.tablet_event)
+        return JSONResponse(
+            {
+                "beats": int(beats),
+                "days": [outcome.state for outcome in outcomes],
+                "tablets": [
+                    outcome.tablet_event
+                    for outcome in outcomes
+                    if outcome.tablet_event is not None
+                ],
+            }
+        )
+
+
+    @app.websocket("/ws/room/{room_id}")
+    async def room_socket(socket: WebSocket, room_id: str) -> None:
+        settings: ServerConfig = app.state.config
+        registry: RoomRegistry = app.state.registry
+        hub: RoomHub = app.state.hub
+        await socket.accept()
+        try:
+            room = registry.get_or_create(room_id)
+        except ValueError as exc:
+            await hub.send(socket, error(ErrorCode.BAD_JOIN.value, str(exc)))
+            await socket.close(code=1008)
+            return
+
+        try:
+            raw = await socket.receive_text()
+            message = decode_client_message(raw, max_bytes=settings.max_message_bytes)
+        except WebSocketDisconnect:
+            return
+        except WireError as exc:
+            await hub.send(socket, error(exc.code.value, exc.reason))
+            await socket.close(code=1008)
+            return
+        if not isinstance(message, Join):
+            await hub.send(
+                socket, error(ErrorCode.BAD_JOIN.value, "the first frame must be join")
+            )
+            await socket.close(code=1008)
+            return
+
+        result = room.join(message.name, message.seat_token, settings.monotonic_fn())
+        if not result.ok or result.seat is None or result.seat_token is None:
+            await hub.send(socket, error(ErrorCode.ROOM_FULL.value, result.reason))
+            await socket.close(code=1008)
+            return
+        seat = result.seat
+        if result.replaced:
+            old = hub.socket_for(room_id, seat)
+            if old is not None:
+                await hub.send(old, bye("replaced"))
+                with suppress(RuntimeError, WebSocketDisconnect):
+                    await old.close(code=1000)
+        hub.register(room_id, seat, socket)
+        session = room.ensure_session()
+        view = room.seat_views()[seat]
+        await hub.send(
+            socket,
+            welcome(
+                room_id,
+                seat,
+                result.seat_token,
+                view.name,
+                view.biome,
+                view.role,
+                result.reconnected,
+            ),
+        )
+        await hub.broadcast(room_id, session.state())
+
+
+        try:
+            while True:
+                try:
+                    raw = await socket.receive_text()
+                except (WebSocketDisconnect, RuntimeError):
+                    break
+                try:
+                    message = decode_client_message(
+                        raw, max_bytes=settings.max_message_bytes
+                    )
+                except WireError as exc:
+                    await hub.send(socket, error(exc.code.value, exc.reason))
+                    if exc.code is ErrorCode.TOO_LARGE:
+                        with suppress(RuntimeError, WebSocketDisconnect):
+                            await socket.close(code=1009)
+                        break
+                    continue
+
+                if isinstance(message, Note):
+                    async with room.lock:
+                        note = session.ingest_note(seat, message.stone, message.phase)
+                        if note.ok:
+                            await hub.broadcast(
+                                room_id,
+                                note_event(
+                                    seat,
+                                    message.stone,
+                                    note.beat_phase,
+                                    session.window,
+                                    note.snapped,
+                                ),
+                            )
+                        else:
+                            await hub.send(
+                                socket, reject(note.code or "bad_note", note.reason)
+                            )
+                elif isinstance(message, Glyph):
+                    async with room.lock:
+                        decision = session.submit_glyph(
+                            seat,
+                            message.intent,
+                            message.target,
+                            message.tones,
+                            message.attached_tablet_hash,
+                        )
+                        if decision.accepted:
+                            await hub.broadcast(
+                                room_id,
+                                glyph_event(
+                                    seat,
+                                    decision.intent,
+                                    message.target or session.most_distressed(),
+                                    message.tones,
+                                    decision.effects,
+                                ),
+                            )
+                        else:
+                            await hub.send(
+                                socket,
+                                reject(
+                                    decision.code or "bad_glyph",
+                                    decision.reason,
+                                    intent=decision.intent,
+                                ),
+                            )
+                elif isinstance(message, Leave):
+                    async with room.lock:
+                        room.leave(seat)
+                        hub.unregister(room_id, seat)
+                        await hub.send(socket, bye("left"))
+                        await hub.broadcast(room_id, session.state())
+                    with suppress(RuntimeError, WebSocketDisconnect):
+                        await socket.close(code=1000)
+                    break
+                elif isinstance(message, Reset):
+                    if room.host_seat() != seat:
+                        await hub.send(
+                            socket,
+                            error(
+                                ErrorCode.RESET_DENIED.value,
+                                "only the host may reset the room",
+                            ),
+                        )
+                        continue
+                    await hub.close_room(room_id, "reset")
+                    registry.reset(room_id)
+                    break
+                elif isinstance(message, Ping):
+                    await hub.send(socket, pong())
+        except (WebSocketDisconnect, RuntimeError):
+            pass
+        except Exception as exc:  # noqa: BLE001  # pragma: no cover - last-resort socket guard
+            await hub.send(socket, error(ErrorCode.INTERNAL.value, str(exc)))
+            with suppress(RuntimeError, WebSocketDisconnect):
+                await socket.close(code=1011)
+        finally:
+            hub.unregister(room_id, seat)
+            if room.seats[seat].connected:
+                room.disconnect(seat, settings.monotonic_fn())
+                if room.session is not None:
+                    with suppress(RuntimeError, WebSocketDisconnect):
+                        await hub.broadcast(room_id, room.session.state())
+
+    return app
+
+
+app = create_app()
+
+
+__all__ = ["RoomHub", "app", "create_app"]
+

@@ -51,3 +51,30 @@ covenant:
   clash_compatibility: -0.45
   sacred_compatibility: 0.35
   clash_threshold: 0.10
+
+# --- additions required by Milestone 4 (The Singing Circle analyzer)
+# Every analyzer/trust coefficient is balance data, so it lives here and is
+# loaded through shamanic_engine/config.py. Room transport settings (capacity,
+# clocks, reconnect grace) are Tier 3 ServerConfig, not world tuning.
+circle:
+  window_beats: 16
+  interlock_gap_min: 1
+  interlock_gap_max: 4
+  interlock_optimal_min: 2
+  interlock_optimal_max: 3
+  interlock_grace_beats: 1
+  interlock_grace_weight: 0.50
+  complementary_steps: [2, 3]
+  fracture_density: 0.60
+  habit_entropy_max: 0.35
+  dominance_threshold: 0.45
+  damping_balance_max: 0.70
+  damping_depth: 0.60
+  damping_min_gain: 0.35
+  interlock_trust_gain: 0.02
+  fracture_trust_penalty: 0.02
+  dominance_trust_penalty: 0.01
+  warn_trust_gain: 0.02
+  bridge_gain: 0.10
+  max_notes_per_seat_per_window: 8
+  max_glyphs_per_seat_per_window: 1

@@ -110,15 +110,24 @@ class WorldRunner:
         return WAYEB_START <= (day % HAAB_DAYS) < HAAB_DAYS
 
     # -- one day ---------------------------------------------------------
-    def step_day(self) -> dict[str, Any]:
-        """Advance one day and return the snapshot that was appended."""
+    def step_day(self, *, feast: bool | None = None) -> dict[str, Any]:
+        """Advance one day and return the snapshot that was appended.
+
+        Args:
+            feast: optional player-driven feast decision. ``None`` (the default)
+                keeps the M2/M3 behaviour and draws the ambient feast from the
+                injected random generator. Passing a value skips that draw, so
+                the live hub can let a legal ``OFFER_FEAST`` ritual drive the
+                next day without consuming extra randomness.
+        """
         names = tuple(sorted(AGENTS))
         hoarder: str | None = None
         hoard_ratios: dict[str, float] | None = None
         if self.rng.random() < self.hoard_probability:
             hoarder = names[self.rng.randrange(len(names))]
             hoard_ratios = {name: (0.9 if name == hoarder else 0.0) for name in names}
-        feast = self.rng.random() < self.feast_probability
+        if feast is None:
+            feast = self.rng.random() < self.feast_probability
         wayeb = self.is_wayeb(self.day_index)
 
         trust_after = advance_trust(

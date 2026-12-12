@@ -20,7 +20,7 @@ lint:
 	$(RUFF) check packages tests apps
 
 typecheck:
-	$(MYPY) packages
+	$(MYPY) packages apps
 
 check: test lint typecheck
 
