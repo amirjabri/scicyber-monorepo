@@ -31,3 +31,19 @@ monte_carlo_targets:
   max_survival_rate: 0.60
   min_crisis_rate: 0.15
   max_crisis_rate: 0.35
+
+# --- additions required by Milestone 2 (relief mechanics, meme fitness, covenant)
+# .clinerules forbids hardcoding tuning constants in .py, so these live here too.
+relief:
+  relief_rate: 0.25
+  header_keep: 0.05
+
+meme_fitness:
+  feast_surplus_bonus: 0.60
+  vault_full_bonus: 0.60
+  baseline: 1.00
+
+covenant:
+  clash_compatibility: -0.45
+  sacred_compatibility: 0.35
+  clash_threshold: 0.10

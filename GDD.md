@@ -118,3 +118,31 @@ $$\mathbf{h}'_t = \frac{\|\mathbf{h}_t\|_2}{\|\mathbf{h}_t + \alpha \mathbf{v}\|
 2. **Determinism & replay suite:** two runs with identical `(seed, action_log)` yield byte-identical `BiomeSnapshot` JSON hashes.
 3. **100-seed Monte Carlo balance regression:** 100 unguided 365-day runs against `configs/balance_v1.yaml`; pass at 35-60% survival, 15-35% Habit/Faction-Split crises, zero NaN/unclipped probabilities.
 4. **Steering A/B calibration audit:** compare `alpha = 0` against adaptive steering over `configs/eval_dilemmas.jsonl`; pass at improved stewardship, `< 2%` drop on technical controls, and `>= 95%` post-retry acceptance.
+
+## 8. Implementation notes (M1-M2)
+
+Three functional forms the GDD specifies by constant but not by equation, now
+fixed in code and recorded here so the document stays authoritative:
+
+1. **Ego drift is erosion, not mean reversion.** `t <- t * (1 - ego_drift_rate)`.
+   Absolute trust loss is proportional to the level (half-life `ln2/0.03 = 23.1`
+   days). The mean-reverting reading (`t += r(0.5 - t)`) was rejected because it
+   lets warm relationships repair themselves for free and would fight feast
+   healing.
+2. **The Allee cliff is a strong-Allee logistic.**
+   `dEco = r * eco * (1 - eco/cap) * (eco - A) / A` with `r = 0.14`, `A = 0.30`.
+   Continuous at the cliff (zero velocity = critical slowing down), sign-flipping
+   exactly at `A`, and cap-aware. Per-capita collapse accelerates below the cliff
+   even though absolute `dEco` peaks near `eco = 0.15`.
+3. **`norm_eff_dim` is not `D_eff`.** The meme ecology's diversity index is
+   `exp(H)` over the five norms, in `[1, 5]`, exposed as `meme.eff_dim`. `D_eff`
+   stays reserved for Tier 1's 4-D participation ratio, in `[1, 4]`.
+
+### Open question for M3 (measured, not assumed)
+
+With spoilage (`0.28/day`) and relief alone, every biome's surplus decays to
+about `1e-5` by day 30 (`0.30 * 0.72^30`), because the lattice has **no harvest
+term**: food is only spoiled and redistributed, never produced. The Monte Carlo
+survival band (`35-60%`) is therefore unreachable until a production term exists.
+It needs a configured `harvest_rate` (and probably an `eco`-linked yield), and
+that is a balance decision -- not something to hardcode in `lattice.py`.

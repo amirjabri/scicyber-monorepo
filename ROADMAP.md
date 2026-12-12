@@ -8,10 +8,10 @@ Start a fresh Cline session per milestone. Load `@GDD.md @ROADMAP.md @memory-ban
 - [x] Unit tests in `tests/unit/test_protocol_and_archive.py` verifying tamper detection, Kiln Gate rejection under Habit/Turbulence, and SQLite round-trip.
 
 ## Milestone 2 — Full Coupled Dynamics (`trust_graph`, `lattice`, `meme_ecology`)
-- [ ] Implement `trust_graph.py` (asymmetric $N \times N$ updates, ego drift, feast healing, Fiedler cut targeting).
-- [ ] Implement `lattice.py` (3-biome `River-Clay` / `Brine-Flats` / `Oak-Ridge` spoilage, surplus relief waves, parochial border closure).
-- [ ] Implement `meme_ecology.py` (5-norm replicator ODE, inter-biome diffusion, Clash Friction $\Phi$, and live `CovenantRegistry` $C_{kl}$ coupling).
-- [ ] Wire all three into `WorldRunner.step_day()` and verify byte-identical deterministic replay in `tests/integration/test_world_replay.py`.
+- [x] Implement `trust_graph.py` (asymmetric $N \times N$ updates, ego drift, feast healing, Fiedler cut targeting).
+- [x] Implement `lattice.py` (3-biome `River-Clay` / `Brine-Flats` / `Oak-Ridge` spoilage, surplus relief waves, parochial border closure).
+- [x] Implement `meme_ecology.py` (5-norm replicator ODE, inter-biome diffusion, Clash Friction $\Phi$, and live `CovenantRegistry` $C_{kl}$ coupling).
+- [x] Wire all three into `WorldRunner.step_day()` and verify byte-identical deterministic replay in `tests/integration/test_world_replay.py`.
 
 ## Milestone 3 — Closed-Loop `scicyber.harness` Integration
 - [ ] Populate `packages/scicyber/src/scicyber/harness.py` with `ShamanicHyperspaceHarness`, `BiomeSnapshot -> TopologyState` adapter, retry-with-backoff loop, and rotating JSONL `StepTrace` logging.

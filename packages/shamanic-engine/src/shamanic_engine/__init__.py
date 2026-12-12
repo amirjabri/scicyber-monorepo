@@ -1,5 +1,43 @@
-"""Tier 2 — deterministic world runner and the singing circle."""
+"""shamanic_engine (Tier 2) — the deterministic world, its people and its songs.
 
-__version__ = "0.1.0"
+May import ``glyphlang``, ``scicyber`` and ``PyYAML``. No FastAPI, no websockets,
+no PyTorch: this tier is the simulation, not the transport.
+"""
 
-__all__ = ["__version__"]
+from __future__ import annotations
+
+from .config import BalanceConfig, ConfigError, load_balance_config
+from .lattice import Biome, LatticeState
+from .lattice import advance as advance_lattice
+from .meme_ecology import (
+    NORMS,
+    CovenantRegistry,
+    MemeState,
+    norm_eff_dim,
+)
+from .meme_ecology import advance as advance_memes
+from .trust_graph import TrustGraph
+from .trust_graph import advance as advance_trust
+from .world import WorldRunner, canonical, sha256_text
+
+__version__ = "0.2.0"
+
+__all__ = [
+    "NORMS",
+    "BalanceConfig",
+    "Biome",
+    "ConfigError",
+    "CovenantRegistry",
+    "LatticeState",
+    "MemeState",
+    "TrustGraph",
+    "WorldRunner",
+    "__version__",
+    "advance_lattice",
+    "advance_memes",
+    "advance_trust",
+    "canonical",
+    "load_balance_config",
+    "norm_eff_dim",
+    "sha256_text",
+]
