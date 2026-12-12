@@ -1,28 +1,33 @@
-# scicyber-monorepo — Cline & DeepSeek Engineering Rules
+# scicyber-monorepo Engineering Rules
 
-## 1. Strict 4-Tier Dependency DAG (Non-Negotiable)
-Never invert or cross-import these package boundaries:
-- Tier 0 (`packages/glyphlang`): Python 3.11+ standard library ONLY. Zero third-party imports.
-- Tier 1 (`packages/scicyber`): May import `glyphlang` only. Core modules must run without `torch` or `transformers` (keep ML imports isolated to `steering_torch.py` / `steering_eval.py`).
-- Tier 2 (`packages/shamanic-engine`): May import `glyphlang`, `scicyber`, and `PyYAML`. No FastAPI, no WebSockets, no PyTorch.
-- Tier 3 (`apps/daykeeper-world`): May import all three packages plus `fastapi`, `uvicorn`, and CLI tools.
+## 1. Strict 4-Tier DAG (Downward Imports Only)
+Enforced by fresh-subprocess import-boundary tests on every commit:
+- **Tier 0 (`glyphlang`):** Python standard library ONLY. Zero external packages.
+- **Tier 1 (`scicyber`):** May import `glyphlang` ONLY. Pure Python only — **NO `numpy`, `scipy`, `torch`, or compiled C extensions**. Keep `scicyber/linalg.py` and core harness primitives free of game-specific nouns (`biome`, `feast`, `villager`, `trecena`).
+- **Tier 2 (`shamanic-engine`):** May import `glyphlang`, `scicyber`, and `PyYAML>=6.0` ONLY. **NO `numpy`**.
+- **Tier 3 (`apps/daykeeper-world`):** May import Tiers 0–2 plus FastAPI/Uvicorn/WebSockets. Browser client (`web/index.html`) must remain zero-npm, zero-bundler vanilla HTML5 Canvas + WebAudio.
 
-## 2. Canonical Contracts & Parameter Freeze
-- Always read `packages/glyphlang/src/glyphlang/contracts.py` and `protocol.py` before referencing or adding any dataclass field. Never invent ad-hoc dict keys for cross-package telemetry.
-- Never hardcode ecological, spoilage, Allee, social, or meme tuning constants inside `.py` files. Load them from `configs/balance_v1.yaml` (or `configs/steering_calib_v1.yaml`).
-- All stochastic simulation code in `shamanic-engine` MUST use an injected `random.Random(seed)` instance—never call module-level `random.*`.
-- Preserve exact 32-byte big-endian layout (`!4sHBB4B3Bb3BH3s6sH`) and CRC16-CCITT in `MeshBeacon`.
+## 2. Determinism & Reproducibility Invariants
+- **No global randomness:** Never call module-level `random.*`. Inject `random.Random(seed)` explicitly; tests must assert `random.getstate()` is untouched.
+- **No wall-clock sleeps in tests:** Any retry/backoff or timing loop must accept an injected `sleep_fn` / `clock_fn`.
+- **Pure-function step updates:** Subsystems read strictly from a frozen pre-step snapshot and return new state. Never mutate inputs in place.
+- **Order independence:** Sort all agent names, biome names, edge pairs `(a, b)`, and JSON keys (`sort_keys=True`, compact separators) before iterating, tie-breaking, or hashing.
+- **Replay depth:** Integration replay tests must compare full per-day canonical JSON digest sequences across two fresh Python subprocesses.
 
-## 3. Dual-Phase Invariant & Non-Dominance Discipline
-- Any LLM-facing code in `scicyber` or `daykeeper-world` must route through `ShamanicHyperspaceHarness` and `GlyphRuleSet` (`GL-NONDOM-01`, `GL-GROUND-02`, `GL-CUT-03`, `GL-ECO-04`, `GL-TONE-05`, `GL-HONEST-06`).
-- Never add text chat endpoints or numeric HUD overlays by default to the web client; numeric diagnostics stay behind the `I` key toggle.
+## 3. Configuration, Naming & Math Truth
+- **Zero hardcoded tuning constants:** All ecological, social, meme, and balance parameters live in `configs/balance_v1.yaml` and load through `shamanic_engine/config.py`.
+- **No metric name collisions:**
+  - `D_eff` is reserved strictly for the 4-D participation ratio in `[1, 4]` (Tier 1).
+  - `norm_eff_dim = exp(H)` in `[1, 5]` (exposed as `meme.eff_dim` in JSON) is Shannon norm diversity (Tier 2).
+- **Numerical safety:** Normalized Laplacians (`D^-1/2 L D^-1/2`) must handle zero-degree nodes without `NaN` and clamp `lambda_2 >= 0.0`. Meme vectors must satisfy simplex invariants (`p >= 0`, `sum(p) == 1.0 ± 1e-9`) every step.
+- **Doc sync:** Any new functional form or tuning parameter introduced in code must be recorded in `GDD.md` before closing the milestone.
 
-## 4. Frontend Constraints (`apps/daykeeper-world/web/`)
-- Vanilla HTML5, CSS, Canvas 2D, and native WebAudio API only.
-- Do NOT introduce Node, npm, React, Vite, Tailwind, or build bundlers.
+## 4. Human-First v1 Scope Guardrail
+- Do **not** introduce LLM weights, PyTorch/Vulkan backends, WebRTC mesh signaling, or ESP32/LoRa hardware drivers during Milestones 1–6.
+- Preserve two clean seams for v2: `SteerableModelBackend` (Tier 1) and `MeshTransport` (Tier 3 browser client).
 
-## 5. TDD & Verification Workflow
-- Work on ONE milestone from `ROADMAP.md` per task.
-- Write or update failing `pytest` tests first, then implement until `make check` passes cleanly.
-- Always run `make check` (`pytest` + `ruff` + `mypy`) before marking any task complete.
-- At the end of each completed milestone, append a 4–6 line entry to `memory-bank/progress.md` listing changed files, new tests, and any contract updates.
+## 5. Development Workflow & Quality Gates
+- **Plan Mode first:** Lock interfaces, exact math, edge-case guards, and TDD test matrix before writing production code.
+- **Red-Green TDD:** Write failing unit/integration tests first, then implement until green.
+- **Mandatory pre-commit gate:** `make check` (`pytest`, `ruff`, `mypy`) must exit 0 with zero warnings/errors.
+- **Session hygiene:** Log each completed milestone commit, test count, and open balance notes in `memory-bank/progress.md`.
