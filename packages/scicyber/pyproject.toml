@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "scicyber"
+version = "0.1.0"
+description = "Tier 1: spectral kernels, empirical concrescence, sensory mapping, hyperspace steering"
+requires-python = ">=3.11"
+dependencies = ["glyphlang"]
+
+[project.optional-dependencies]
+torch = ["torch>=2.2"]
+llm = ["transformers>=4.40"]
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]

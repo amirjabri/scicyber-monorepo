@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "shamanic-engine"
+version = "0.1.0"
+description = "Tier 2: deterministic world runner, daykeeper calendar, trust graph, meme ecology, oral archive"
+requires-python = ">=3.11"
+dependencies = ["glyphlang", "scicyber", "PyYAML>=6.0"]
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]

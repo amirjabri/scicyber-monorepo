@@ -1,0 +1,26 @@
+# Virtual environments & caches
+.venv/
+**/__pycache__/
+*.pyc
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+
+# Runtime artifacts, databases, and model weights
+logs/
+*.jsonl
+*.db
+*.sqlite
+*.sqlite3
+artifacts/
+*.pt
+*.pth
+*.bin
+*.safetensors
+*.gguf
+
+# Hardware firmware build outputs
+apps/daykeeper-world/firmware_esp32/.pio/

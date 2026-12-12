@@ -1,0 +1,35 @@
+VENV := .venv/bin
+PYTHON := $(VENV)/python
+PYTEST := $(VENV)/pytest
+RUFF := $(VENV)/ruff
+MYPY := $(VENV)/mypy
+UVICORN := $(VENV)/uvicorn
+
+.PHONY: install check test lint typecheck balance run-server init-memory
+
+install:
+	$(VENV)/pip install -e packages/glyphlang
+	$(VENV)/pip install -e packages/scicyber
+	$(VENV)/pip install -e packages/shamanic-engine
+	$(VENV)/pip install -e "apps/daykeeper-world[dev]"
+
+test:
+	$(PYTEST) tests/unit tests/integration
+
+lint:
+	$(RUFF) check packages tests apps
+
+typecheck:
+	$(MYPY) packages
+
+check: test lint typecheck
+
+balance:
+	$(PYTHON) apps/daykeeper-world/src/daykeeper_world/cli/mc_balance.py --config configs/balance_v1.yaml --seeds 100 --days 365
+
+run-server:
+	$(UVICORN) daykeeper_world.server.app:app --reload --host 127.0.0.1 --port 8000
+
+init-memory:
+	mkdir -p memory-bank
+	@test -f memory-bank/progress.md || printf "# Progress Log\n\n- Repo scaffolded; unit tests passing.\n" > memory-bank/progress.md

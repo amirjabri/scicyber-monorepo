@@ -1,0 +1,28 @@
+# scicyber-monorepo — Cline & DeepSeek Engineering Rules
+
+## 1. Strict 4-Tier Dependency DAG (Non-Negotiable)
+Never invert or cross-import these package boundaries:
+- Tier 0 (`packages/glyphlang`): Python 3.11+ standard library ONLY. Zero third-party imports.
+- Tier 1 (`packages/scicyber`): May import `glyphlang` only. Core modules must run without `torch` or `transformers` (keep ML imports isolated to `steering_torch.py` / `steering_eval.py`).
+- Tier 2 (`packages/shamanic-engine`): May import `glyphlang`, `scicyber`, and `PyYAML`. No FastAPI, no WebSockets, no PyTorch.
+- Tier 3 (`apps/daykeeper-world`): May import all three packages plus `fastapi`, `uvicorn`, and CLI tools.
+
+## 2. Canonical Contracts & Parameter Freeze
+- Always read `packages/glyphlang/src/glyphlang/contracts.py` and `protocol.py` before referencing or adding any dataclass field. Never invent ad-hoc dict keys for cross-package telemetry.
+- Never hardcode ecological, spoilage, Allee, social, or meme tuning constants inside `.py` files. Load them from `configs/balance_v1.yaml` (or `configs/steering_calib_v1.yaml`).
+- All stochastic simulation code in `shamanic-engine` MUST use an injected `random.Random(seed)` instance—never call module-level `random.*`.
+- Preserve exact 32-byte big-endian layout (`!4sHBB4B3Bb3BH3s6sH`) and CRC16-CCITT in `MeshBeacon`.
+
+## 3. Dual-Phase Invariant & Non-Dominance Discipline
+- Any LLM-facing code in `scicyber` or `daykeeper-world` must route through `ShamanicHyperspaceHarness` and `GlyphRuleSet` (`GL-NONDOM-01`, `GL-GROUND-02`, `GL-CUT-03`, `GL-ECO-04`, `GL-TONE-05`, `GL-HONEST-06`).
+- Never add text chat endpoints or numeric HUD overlays by default to the web client; numeric diagnostics stay behind the `I` key toggle.
+
+## 4. Frontend Constraints (`apps/daykeeper-world/web/`)
+- Vanilla HTML5, CSS, Canvas 2D, and native WebAudio API only.
+- Do NOT introduce Node, npm, React, Vite, Tailwind, or build bundlers.
+
+## 5. TDD & Verification Workflow
+- Work on ONE milestone from `ROADMAP.md` per task.
+- Write or update failing `pytest` tests first, then implement until `make check` passes cleanly.
+- Always run `make check` (`pytest` + `ruff` + `mypy`) before marking any task complete.
+- At the end of each completed milestone, append a 4–6 line entry to `memory-bank/progress.md` listing changed files, new tests, and any contract updates.

@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "daykeeper-world"
+version = "0.1.0"
+description = "Tier 3: multiplayer rooms, zero-text client, Monte Carlo balance runners"
+requires-python = ">=3.11"
+dependencies = ["glyphlang", "scicyber", "shamanic-engine", "fastapi>=0.110", "uvicorn>=0.27"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0", "ruff>=0.6", "mypy>=1.10"]
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
