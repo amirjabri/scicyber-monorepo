@@ -6,6 +6,10 @@ ecology:
   regrowth_rate: 0.14
   carrying_capacity: 1.00
   spoilage_rate: 0.28
+  # M3: food is produced, not only redistributed. Per-day yield is
+  # harvest_rate times ecological health, so a biome below the Allee cliff
+  # cannot harvest its way out of collapse.
+  harvest_rate: 0.10
   famine_threshold: 0.40
 
 social:

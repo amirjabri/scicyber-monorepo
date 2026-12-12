@@ -3,8 +3,11 @@
 One day, always computed from the pre-step snapshot so the result cannot depend
 on iteration order:
 
-1. **Spoilage** -- ``surplus * (1 - spoilage_rate)``, applied first, so the relief
-   budget below is drawn from food that still exists.
+1. **Spoilage, then harvest** -- ``available = surplus * (1 - spoilage_rate)
+   + harvest_rate * eco``, both terms taken from the *pre-step* snapshot. Harvest
+   is eco-linked on purpose: a biome below the Allee cliff has almost no eco, so
+   it cannot harvest its way out of collapse. Its steady state is
+   ``harvest_rate * eco / spoilage_rate`` (``0.10 * eco / 0.28``).
 2. **Relief** -- the single richest biome holds the open hearth for the day
    (ties broken by sorted name) and gives to distressed, trusted neighbours. Each
    request is ``relief_rate * post_spoil``; if the requests together exceed
@@ -86,7 +89,15 @@ def advance(
     biomes = sorted(state.biomes, key=lambda b: b.name)
     ecology = config.ecology
     spoilage = 1.0 - ecology.spoilage_rate
-    post = {b.name: b.surplus * spoilage for b in biomes}
+    harvest = ecology.harvest_rate
+    available: dict[str, float] = {}
+    for biome in biomes:
+        # Both terms come from the pre-step snapshot; the cap is applied here so
+        # relief never draws against food that does not fit.
+        available[biome.name] = _clamp(
+            biome.surplus * spoilage + harvest * biome.eco, 0.0, biome.cap
+        )
+    post = dict(available)
     events: list[str] = []
 
     # -- 2. one open hearth for the day ----------------------------------

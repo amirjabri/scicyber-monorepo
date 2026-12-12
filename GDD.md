@@ -99,7 +99,7 @@ $$\mathbf{h}'_t = \frac{\|\mathbf{h}_t\|_2}{\|\mathbf{h}_t + \alpha \mathbf{v}\|
 ## 6. Finalized Configuration & Core Contracts
 
 ### 6.1 Frozen balance configuration
-`configs/balance_v1.yaml` is the single source of tuning constants: `allee_cliff 0.30`, `regrowth_rate 0.14`, `carrying_capacity 1.00`, `spoilage_rate 0.28`, `famine_threshold 0.40`; `fiedler_cut_threshold 0.35`, `ego_drift_rate 0.03`, `feast_trust_gain 0.08`, `hoard_asymmetry_penalty 0.12`; `replicator_dt 0.18`, `inter_biome_diffusion 0.06`, `wayeb_synergy_boost 0.35`; `concrescence.weights [0.28, 0.24, 0.24, 0.24]`, `ema_alpha 0.30`, `trecena_min_positive_days 10`, `trecena_min_net_growth 0.04`, `trecena_min_d_eff 2.40`; Monte Carlo targets: survival `0.35-0.60`, crisis `0.15-0.35`. No ecological, social or meme constant may be hardcoded in a `.py` file.
+`configs/balance_v1.yaml` is the single source of tuning constants: `allee_cliff 0.30`, `regrowth_rate 0.14`, `carrying_capacity 1.00`, `spoilage_rate 0.28`, `harvest_rate 0.10`, `famine_threshold 0.40`; `fiedler_cut_threshold 0.35`, `ego_drift_rate 0.03`, `feast_trust_gain 0.08`, `hoard_asymmetry_penalty 0.12`; `replicator_dt 0.18`, `inter_biome_diffusion 0.06`, `wayeb_synergy_boost 0.35`; `concrescence.weights [0.28, 0.24, 0.24, 0.24]`, `ema_alpha 0.30`, `trecena_min_positive_days 10`, `trecena_min_net_growth 0.04`, `trecena_min_d_eff 2.40`; Monte Carlo targets: survival `0.35-0.60`, crisis `0.15-0.35`. No ecological, social or meme constant may be hardcoded in a `.py` file.
 
 ### 6.2 32-byte hardware wire contract (`glyphlang/contracts.py`)
 `BEACON_MAGIC = b"SCYC"`, `BEACON_FMT = "!4sHBB4B3Bb3BH3s6sH"` -- `4s(magic) + H(day) + B(biome|wayeb) + B(N) + 4B(G,B,S,D) + 3B(loom_seed) + b(dN) + 3B(Deff,Fiedler,Phi) + H(covenant_mask) + 3s(motif) + 6s(node_id) + H(crc16)`. Exactly **32 bytes**, CRC-16/CCITT-FALSE. The contract is the byte stream: `unpack(pack(x)).pack() == pack(x)`.
@@ -138,11 +138,24 @@ fixed in code and recorded here so the document stays authoritative:
    `exp(H)` over the five norms, in `[1, 5]`, exposed as `meme.eff_dim`. `D_eff`
    stays reserved for Tier 1's 4-D participation ratio, in `[1, 4]`.
 
-### Open question for M3 (measured, not assumed)
+### Harvest term (resolved before M3)
 
-With spoilage (`0.28/day`) and relief alone, every biome's surplus decays to
-about `1e-5` by day 30 (`0.30 * 0.72^30`), because the lattice has **no harvest
-term**: food is only spoiled and redistributed, never produced. The Monte Carlo
-survival band (`35-60%`) is therefore unreachable until a production term exists.
-It needs a configured `harvest_rate` (and probably an `eco`-linked yield), and
-that is a balance decision -- not something to hardcode in `lattice.py`.
+With spoilage (`0.28/day`) and relief alone, every surplus decayed to about
+`1e-5` by day 30 (`0.30 * 0.72^30`): food was spoiled and redistributed but never
+produced, so the Monte Carlo survival band was unreachable.
+
+`ecology.harvest_rate = 0.10` now yields `harvest_rate * eco` per day, taken from
+the **pre-step** snapshot alongside spoilage and clamped with it to `[0, cap]`:
+
+```
+available = clamp(surplus * (1 - spoilage_rate) + harvest_rate * eco, 0, cap)
+```
+
+The yield is eco-linked on purpose: a biome below the Allee cliff has almost no
+`eco`, so it cannot harvest its way out of collapse. Steady state is
+`harvest_rate * eco / spoilage_rate = 0.10 * eco / 0.28`.
+
+Measured, no relief, three GDD biomes: day 1 surpluses `0.2408-0.2940` (the
+level quoted for the starting eco); by day 30 `eco` reaches the cap and every
+surplus settles at `0.3571` (= `0.10 / 0.28`). A biome seeded at `eco 0.20`,
+`surplus 0.10` decays to `eco 0.0111`, `surplus 0.0071` -- it dries out.

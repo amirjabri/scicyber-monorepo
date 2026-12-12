@@ -43,6 +43,7 @@ class Ecology:
     regrowth_rate: float
     carrying_capacity: float
     spoilage_rate: float
+    harvest_rate: float
     famine_threshold: float
 
 
@@ -183,6 +184,7 @@ def load_balance_config(path: Path | str | None = None) -> BalanceConfig:
             regrowth_rate=_number(section, "regrowth_rate", "ecology"),
             carrying_capacity=_number(section, "carrying_capacity", "ecology"),
             spoilage_rate=_number(section, "spoilage_rate", "ecology"),
+            harvest_rate=_number(section, "harvest_rate", "ecology"),
             famine_threshold=_number(section, "famine_threshold", "ecology"),
         )
 

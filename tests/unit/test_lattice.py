@@ -31,8 +31,16 @@ def _open(value: float = 0.80) -> TrustGraph:
 
 
 def test_spoilage_is_exactly_the_configured_rate() -> None:
+    # eco = 0 isolates spoilage: harvest contributes nothing, so the only change
+    # to surplus is the configured decay.
     cfg = load_balance_config()
-    before = _state()
+    before = LatticeState(
+        biomes=(
+            Biome("brine_flats", 0.0, 0.24),
+            Biome("oak_ridge", 0.0, 0.26),
+            Biome("river_clay", 0.0, 0.30),
+        )
+    )
     after = advance(before, trust=_closed(), config=cfg)
     for old, new in zip(before.biomes, after.biomes):
         assert new.surplus == pytest.approx(
@@ -71,7 +79,11 @@ def test_relief_scaling_is_proportional() -> None:
     )
     before = _state(river_clay=0.95)
     after = advance(before, trust=_open(), config=greedy)
-    post_spoil = {b.name: b.surplus * (1 - cfg.ecology.spoilage_rate) for b in before.biomes}
+    post_spoil = {
+        b.name: b.surplus * (1 - cfg.ecology.spoilage_rate)
+        + cfg.ecology.harvest_rate * b.eco
+        for b in before.biomes
+    }
     received_brine = next(b for b in after.biomes if b.name == "brine_flats").surplus - post_spoil["brine_flats"]
     received_oak = next(b for b in after.biomes if b.name == "oak_ridge").surplus - post_spoil["oak_ridge"]
     # Symmetric receivers, so the scaled shares are equal.
@@ -96,7 +108,8 @@ def test_parochial_closure_blocks_relief() -> None:
     assert any("closure" in event for event in after.events)
     poor = next(b for b in after.biomes if b.name == "brine_flats")
     assert poor.surplus == pytest.approx(
-        0.24 * (1 - cfg.ecology.spoilage_rate), abs=1e-12
+        0.24 * (1 - cfg.ecology.spoilage_rate) + cfg.ecology.harvest_rate * 0.68,
+        abs=1e-12,
     )
 
 
@@ -137,3 +150,54 @@ def test_fields_stay_clamped_to_the_cap() -> None:
     for biome in after.biomes:
         assert 0.0 <= biome.eco <= biome.cap
         assert 0.0 <= biome.surplus <= biome.cap
+
+
+def test_food_is_not_created() -> None:
+    """Relief redistributes and the cap discards; nothing mints food."""
+    cfg = load_balance_config()
+    before = _state()
+    after = advance(before, trust=_open(), config=cfg)
+    available_total = sum(
+        min(
+            b.cap,
+            b.surplus * (1 - cfg.ecology.spoilage_rate)
+            + cfg.ecology.harvest_rate * b.eco,
+        )
+        for b in before.biomes
+    )
+    assert sum(b.surplus for b in after.biomes) <= available_total + 1e-12
+    # No cap was hit here, so the books balance exactly.
+    assert sum(b.surplus for b in after.biomes) == pytest.approx(
+        available_total, abs=1e-12
+    )
+
+
+def test_harvest_sustains_equilibrium() -> None:
+    """Healthy biomes settle at harvest/spoilage; sub-cliff biomes dry out.
+
+    Measured: day-1 surpluses sit in 0.2408-0.2940 (the level the GDD quotes for
+    the starting eco), and because ``eco`` climbs to the cap the day-30 surplus
+    rises to the analytic steady state ``0.10 * 1.0 / 0.28 = 0.357143``.
+    """
+    cfg = load_balance_config()
+    rate = cfg.ecology.harvest_rate
+    spoil = cfg.ecology.spoilage_rate
+    state = _state()
+
+    first = advance(state, trust=_closed(), config=cfg)
+    for biome in first.biomes:
+        assert 0.24 <= biome.surplus <= 0.30, biome
+
+    for _ in range(29):
+        state = advance(state, trust=_closed(), config=cfg)
+    for biome in state.biomes:
+        assert biome.eco == pytest.approx(biome.cap, abs=1e-3), biome
+        assert biome.surplus == pytest.approx(rate * biome.cap / spoil, abs=1e-2), biome
+        assert biome.surplus > 0.30, biome
+
+    starved = LatticeState(biomes=(Biome("oak_ridge", 0.20, 0.10),))
+    for _ in range(30):
+        starved = advance(starved, trust=_closed(), config=cfg)
+    dying = starved.biomes[0]
+    assert dying.eco < 0.02, dying
+    assert dying.surplus < 0.01, dying
