@@ -17,7 +17,7 @@ from dataclasses import asdict
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 from shamanic_engine import load_balance_config
 
 from . import __version__
@@ -25,6 +25,7 @@ from .archive_store import ArchiveStore, TabletRecord
 from .config import ServerConfig
 from .rooms import RoomRegistry
 from .session import RoomSession
+from .web_assets import WebAssets, default_web_dir, load_web_assets
 from .wire import (
     ErrorCode,
     Glyph,
@@ -45,6 +46,19 @@ from .wire import (
 )
 
 WIRE_VERSION = 1
+_NO_STORE: dict[str, str] = {"Cache-Control": "no-store"}
+
+
+def _missing_asset(name: str) -> JSONResponse:
+    """A degraded-but-alive answer when the client files are not installed."""
+    return JSONResponse(
+        {
+            "service": "daykeeper-world",
+            "status": "degraded",
+            "detail": f"web asset {name!r} is not installed",
+        },
+        status_code=503,
+    )
 
 
 class RoomHub:
@@ -115,6 +129,7 @@ def create_app(config: ServerConfig | None = None) -> FastAPI:
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         balance = load_balance_config(settings.config_path)
         archive = ArchiveStore(settings.archive_path, clock_fn=settings.wall_clock_fn)
+        app.state.web_assets = load_web_assets(settings.web_dir or default_web_dir())
 
         def session_factory(room_id: str, seat_views: Any) -> RoomSession:
             return RoomSession(
@@ -146,13 +161,38 @@ def create_app(config: ServerConfig | None = None) -> FastAPI:
     app = FastAPI(title="daykeeper-world", version=__version__, lifespan=lifespan)
 
     @app.get("/")
-    async def root() -> dict[str, object]:
-        return {
-            "service": "daykeeper-world",
-            "status": "ok",
-            "protocol": WIRE_VERSION,
-            "health": "/health",
-        }
+    async def root(room: str | None = None) -> Response:
+        """Serve the zero-install client.
+
+        ``room`` is accepted so a shared ``?room=`` URL never produces a 422;
+        the document is room-agnostic and the client validates/defaults the id.
+        """
+        del room
+        assets: WebAssets = app.state.web_assets
+        index = assets.index
+        if index is None:
+            return _missing_asset("index.html")
+        return HTMLResponse(index, headers=_NO_STORE)
+
+    @app.get("/manifest.json")
+    async def manifest() -> Response:
+        assets: WebAssets = app.state.web_assets
+        text = assets.manifest
+        if text is None:
+            return _missing_asset("manifest.json")
+        return Response(
+            text,
+            media_type="application/manifest+json",
+            headers=_NO_STORE,
+        )
+
+    @app.get("/icon.svg")
+    async def icon() -> Response:
+        assets: WebAssets = app.state.web_assets
+        text = assets.icon
+        if text is None:
+            return _missing_asset("icon.svg")
+        return Response(text, media_type="image/svg+xml", headers=_NO_STORE)
 
     @app.get("/health")
     async def health() -> dict[str, object]:

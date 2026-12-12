@@ -34,11 +34,14 @@ Live local LLM inference, serverless WebRTC browser meshes, and physical LoRa/ES
   - **Exit gate:** 403 tests, `ruff` + `mypy packages apps` clean, `demo_m4` evidence, and a multi-client `TestClient` arc proving drought → legal `OFFER_FEAST` relief → *Wayeb'* window → *Trecena* Generation II tablet → SQLite persistence deterministically with zero sleeps.
   - M4 wire contract: `apps/daykeeper-world/PROTOCOL.md` (the M5 `MeshTransport` seam).
 
-- [ ] **Milestone 5 — Tier 3 Zero-Install Sensory Client (`web/index.html`)**
-  - Single-file, zero-npm HTML5 Canvas 2D + WebAudio client runnable offline in any modern browser.
-  - 4 visual layers: 3 biome arcs with orbiting perishable surplus beads, 7 seats with live Fiedler trust threads, 16x16 polar mandala (2/4/8/12-fold symmetry), and 5 pentatonic stones (`A S D F G`) plus honesty-gated icon glyphs.
-  - Procedural WebAudio engine (warm pentatonic voices, stereo seat panning, algorithmic reverb, sub-bass drought drone, interlock overtones), 60-second silent warm-up mode, optional `I` telemetry drawer, and a transport-agnostic `MeshTransport` interface seam.
-  - **Exit gate:** End-to-end browser playtest over LAN/tunnel with zero text chat required.
+- [x] **Milestone 5 — Tier 3 Zero-Install Sensory Client (`web/index.html`)**
+  - Single-file, zero-npm, zero-bundler retina HTML5 Canvas + WebAudio client (no external scripts, styles, fonts, audio files or service worker), served at `GET /` with `manifest.json`/`icon.svg` for Add to Home Screen.
+  - 4 visual layers: 3 biome arcs with orbiting perishable surplus beads, 7 seats with live Fiedler trust threads and weakest-edge fracture, a 16x16 polar mandala with bloom-driven 2/4/8/12-fold symmetry plus the 13-segment Trecena halo and Wayeb' palette, and 5 curved pentatonic stones (`A S D F G`, multi-touch + keyboard) with 5 honesty-gated ritual seals.
+  - Transport-agnostic `MeshTransport` seam: protocol-verbatim `WebSocketTransport` (sessionStorage `seat_token`, reconnect/backoff, clean leave/reset) plus an honest `SoloPracticeTransport` (unlit valleys, practice bloom, 60 s silent warm-up). No fabricated peers or economy.
+  - Procedural WebAudio: valley timbres, stereo seat panning, FDN reverb, phone-audible drought drone, interlock overtones, GDD §3.3 bloom tiers/filter, and per-seat `circle.damping.gain` (never a global duck).
+  - Optional `I` telemetry drawer (tzolkin, day, regime, alpha, lambda_2, d_eff, bloom, warnings, share URL, reconnect/leave) and a verified Clay Tablet chronicle overlay after the gong tail. Zero mandatory text or chat during play.
+  - FastAPI static routes preload the assets at startup and degrade to `503` without taking down `/health`, `/api/tablets`, `/tick` or `/ws/room/{room_id}`; `make run-lan` plus a tunnel checklist covers phone + laptop play.
+  - **Exit gate:** 432 tests, `ruff` + `mypy packages apps` clean, static client audit (seam, protocol alignment, no CDNs), and a LAN/tunnel multi-device playtest with zero text chat required.
 
 - [ ] **Milestone 6 — Statistical Balance Gate & Friends' Night Polish**
   - Headless `mc_balance.py` Monte Carlo sweep (100+ seeds, multi-year horizons) verifying survival bands, crisis rates, and regime occupancy against `configs/balance_v1.yaml` as a CI check.

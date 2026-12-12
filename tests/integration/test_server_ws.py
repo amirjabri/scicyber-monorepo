@@ -45,7 +45,10 @@ def test_health_and_empty_tablets(tmp_path: Path) -> None:
         health = client.get("/health").json()
         assert health["status"] == "ok" and health["protocol"] == 1
         assert health["rooms"] == []
-        assert client.get("/").json()["service"] == "daykeeper-world"
+        root = client.get("/")
+        assert root.status_code == 200
+        assert root.headers["content-type"].startswith("text/html")
+        assert "daykeeper" in root.text.lower()
         assert client.get("/api/tablets").json() == {"count": 0, "tablets": []}
 
 

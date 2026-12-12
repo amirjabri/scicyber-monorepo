@@ -46,6 +46,7 @@ class ServerConfig:
             and the server's authoritative beat.
         max_message_bytes: largest accepted JSON frame.
         ambient_feasts: keep Tier 2's random feasts (rooms default to ritual-only).
+        web_dir: optional override for the client's ``web`` directory.
         monotonic_fn: injected clock for reconnect grace (never ``time.sleep``).
         wall_clock_fn: injected archive timestamp source.
         token_factory: opaque seat-token source; tests inject a counter.
@@ -63,6 +64,7 @@ class ServerConfig:
     phase_tolerance_beats: int = 1
     max_message_bytes: int = 16384
     ambient_feasts: bool = False
+    web_dir: Path | None = None
     monotonic_fn: Callable[[], float] = time.monotonic
     wall_clock_fn: Callable[[], str] = utc_now_iso
     token_factory: Callable[[], str] | None = None
@@ -93,6 +95,11 @@ class ServerConfig:
                 os.environ.get("DAYKEEPER_ARCHIVE_PATH", str(cls.archive_path))
             ),
             capacity=int(os.environ.get("DAYKEEPER_CAPACITY", cls.capacity)),
+            web_dir=(
+                Path(os.environ["DAYKEEPER_WEB_DIR"])
+                if os.environ.get("DAYKEEPER_WEB_DIR")
+                else cls.web_dir
+            ),
         )
 
 

@@ -5,7 +5,7 @@ RUFF := $(VENV)/ruff
 MYPY := $(VENV)/mypy
 UVICORN := $(VENV)/uvicorn
 
-.PHONY: install check test lint typecheck balance run-server init-memory
+.PHONY: install check test lint typecheck balance run-server run-lan init-memory
 
 install:
 	$(VENV)/pip install -e packages/glyphlang
@@ -29,6 +29,9 @@ balance:
 
 run-server:
 	$(UVICORN) daykeeper_world.server.app:app --reload --host 127.0.0.1 --port 8000
+
+run-lan:
+	$(UVICORN) daykeeper_world.server.app:app --host 0.0.0.0 --port 8000
 
 init-memory:
 	mkdir -p memory-bank

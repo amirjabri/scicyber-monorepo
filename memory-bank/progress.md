@@ -39,3 +39,56 @@
 - Glyph effects: `offer_feast` forces the next day's feast; `warn_drought` is informational (warnings + one-sided care trust, never food); `request_bridge` lifts the weakest cut; `call_mirror` symmetrises the worst schism; `propose_covenant` (alias `seal_covenant`) pre-synthesises the canonical clash pair. Validation runs Tier 1 `GlyphRuleSet` + Tier 2 `glyphlang_truth_validator` first, then server availability; one glyph per seat per window.
 - Exit evidence: `.venv/bin/python -m daykeeper_world.cli.demo_m4` fires a verified fold-12 tablet at day 361 (`positive_days 12`, `mean_d_eff 3.92`); the multi-client `TestClient` arc proves drought → feast → *Wayeb'* → tablet → SQLite and lineage, deterministically with manual ticks (zero sleeps).
 - Note for M5: the hub serves only `/health`, `/api/tablets` and `/ws/room/{room_id}`; there is no browser UI yet. M5 consumes `PROTOCOL.md` and the per-seat `legal` lists.
+
+## Milestone 5 — complete (`web/index.html`, `web_assets.py`, static routes)
+
+- Added `apps/daykeeper-world/web/index.html` (single 110 KB file, no npm/bundler),
+  `web/manifest.json`, `web/icon.svg`, and `daykeeper_world/web_assets.py`
+  (UTF-8, 512 KiB cap, missing/oversized/mis-encoded assets become `None`).
+  `ServerConfig.web_dir`/`DAYKEEPER_WEB_DIR` plus `default_web_dir()` allow a
+  source checkout or a test fixture to supply the client.
+- Served `GET /` (HTML, room-agnostic and tolerant of `?room=`), `GET
+  /manifest.json` (`application/manifest+json`) and `GET /icon.svg`; assets are
+  loaded once in lifespan. Missing assets degrade to `503` JSON while `/health`,
+  `/api/tablets`, `/tick` and `/ws/room/{room_id}` stay up. Added `make run-lan`.
+- Transport seam: `MeshTransport`, protocol-verbatim `WebSocketTransport`
+  (sessionStorage `seat_token`, exponential backoff, ping/RTT, no `leave` on
+  `pagehide`, replaced/reset/left handling) and an honest
+  `SoloPracticeTransport` (unlit valleys, only the local seat, labelled practice
+  bloom, 120 BPM, 60 s silent warm-up). The renderer and synth never touch a
+  socket.
+- Client: retina `Math.min(devicePixelRatio, 2)` canvas with four draw layers
+  (biomes/beads, seats/trust threads, bloom-folded 16x16 mandala + 13-segment
+  Trecena halo + Wayeb' palette, five curved stones + five legal-gated seals),
+  multi-touch + `A S D F G`; procedural WebAudio (valley timbres, seat panning,
+  FDN reverb, 110-180 Hz drought harmonics, interlock overtones, GDD §3.3
+  bloom tiers and 320-3400 Hz filter, per-seat `circle.damping.gain`); optional
+  `I` telemetry drawer; verified tablet overlay 3 s after the gong tail.
+- Guards: `file://` never constructs a socket and skips `history.replaceState`
+  (try/catch); `BeatSync.phase` clamps `dt`; own-note echoes are suppressed by a
+  fingerprint queue; repeated state broadcasts do not replay events; malformed
+  frames/tablets are ignored or shown as a cracked slab, never raw errors;
+  reduced-motion, storage-denied, wake-lock-denied and audio-interruption paths
+  are silent. No service worker, CDN, external font/audio or new dependency.
+- Tests: **432 total** (403 M4 + 29 M5). New `test_web_assets.py` (5),
+  `test_web_client.py` (16: mobile/retina CSS, sibling-script parsing, zero
+  external resources/text chat, seam/single socket, wire + PROTOCOL.md frame
+  alignment, fold thresholds, pentatonic, motif/note-cap bounds, audio
+  procedural guard, manifest/icon, file/beat/damping guards, size cap) and
+  `test_server_web.py` (8: `/`, room query, manifest/icon, 503 degradation with
+  health/WS alive, configured web dir, live `state_paths` contract, M4 routes).
+  Updated the M4 `/` assertion in `test_server_ws.py`.
+- Contract notes: the live mandala is client-synthesised; only the tablet grid is
+  server-verified. Fold comes from `circle.bloom` via Tier 0 thresholds; regime
+  shapes motion, not geometry. Glyph motifs are 4 base tones + up to 4 recent
+  stones (4-8). `note_cap` is asserted against
+  `circle.max_notes_per_seat_per_window`. The default room is generated and
+  persisted; `seat_token` is per-tab. No browser automation exists (no
+  node/Playwright and no new dependency); the runtime gate is the LAN/tunnel
+  playtest plus the static audit.
+- Manual playtest: `make run-lan`; two phones/laptop join `?room=night`; veil
+  unlock, background/foreground token reclaim, 1-4 beat interlock flares,
+  fracture/damping, `I` drawer, share URL, illegal-glyph thud, and a manual-clock
+  13-window tablet drill for the chronicle overlay. Open notes: SVG manifest
+  icons are not honoured by every launcher, no service worker (offline mode is
+  `file://` solo), and the client remains unminified for auditability.

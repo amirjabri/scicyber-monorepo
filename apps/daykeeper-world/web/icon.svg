@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192">
+  <defs>
+    <radialGradient id="clay" cx="50%" cy="45%" r="65%">
+      <stop offset="0" stop-color="#c98a5b"/>
+      <stop offset="0.62" stop-color="#8a4b2f"/>
+      <stop offset="1" stop-color="#3a1c12"/>
+    </radialGradient>
+  </defs>
+  <rect width="192" height="192" rx="38" fill="#120d0a"/>
+  <circle cx="96" cy="96" r="70" fill="url(#clay)"/>
+  <g fill="none" stroke="#e0b56a" stroke-width="3" stroke-linecap="round" opacity="0.9">
+    <circle cx="96" cy="96" r="58"/>
+    <circle cx="96" cy="96" r="34"/>
+    <path d="M96 38v20M96 134v20M38 96h20M134 96h20"/>
+    <path d="M55 55l14 14M123 123l14 14M137 55l-14 14M69 123l-14 14"/>
+  </g>
+  <g fill="#e0b56a">
+    <circle cx="96" cy="34" r="4"/>
+    <circle cx="144" cy="58" r="4"/>
+    <circle cx="158" cy="112" r="4"/>
+    <circle cx="118" cy="154" r="4"/>
+    <circle cx="74" cy="154" r="4"/>
+    <circle cx="34" cy="112" r="4"/>
+    <circle cx="48" cy="58" r="4"/>
+  </g>
+  <circle cx="96" cy="96" r="8" fill="#e8dcc4"/>
+</svg>

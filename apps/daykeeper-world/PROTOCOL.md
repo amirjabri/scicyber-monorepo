@@ -35,6 +35,7 @@ Endpoint: `ws://<host>/ws/room/<room_id>` (room ids: `[a-z0-9][a-z0-9_-]{0,31}`)
 
 ```json
 {
+  "trecena": {"start_day": 349, "days": 1, "gate": null},
   "seats": [{"seat": 0, "name": "Uma", "biome": "river_clay", "role": "valley",
              "connected": true, "notes": 2,
              "legal": ["offer_feast", "warn_drought"]}],
@@ -43,7 +44,7 @@ Endpoint: `ws://<host>/ws/room/<room_id>` (room ids: `[a-z0-9][a-z0-9_-]{0,31}`)
             "world": {"mean": 0.55, "lam2": 1.333, "weakest": ["Ix", "Wren", 0.49],
                       "schism": 0.0}},
   "alpha": {"regime": "metastable", "alpha": 0.85},
-  "circle": {"bloom": 0.472, "novelty": 0.472, "d_eff": 3.907,
+  "circle": {"bloom": 0.472, "novelty": 0.472, "velocity": 0.021, "d_eff": 3.907,
              "phase_coherence": 0.833, "turn_taking_balance": 1.0,
              "dominance": 0.333, "dominant_seat": 0, "motif_entropy": 0.97,
              "interlocks": 5, "fracture": false, "habit": false, "damping": null},
@@ -62,3 +63,31 @@ Endpoint: `ws://<host>/ws/room/<room_id>` (room ids: `[a-z0-9][a-z0-9_-]{0,31}`)
 * `GET /health` — status, version, protocol and every room's day/connect/tablet counts.
 * `GET /api/tablets?room_id=&hash=` — archived tablet records (lineage chain when `hash` is given).
 * `POST /api/rooms/{room_id}/tick?beats=n` — manual beat advance, only when the server runs with `manual_clock=True` (tests/demo). Returns the closed day snapshots and any tablet envelopes, and broadcasts the same frames.
+
+## M5 client conformance (non-normative)
+
+`apps/daykeeper-world/web/index.html` speaks this protocol verbatim; `WIRE_VERSION`
+stays **1**. The document is served at `GET /`, with `GET /manifest.json` and
+`GET /icon.svg` for the PWA shell. The client validates `?room=` itself, rewrites
+a clean room into the URL, keeps the room id in `localStorage` and a per-tab
+`seat_token` in `sessionStorage`.
+
+| client frame | client behaviour |
+|---|---|
+| `join` | sent once on socket open, with the stored token; the generated name is the only display text |
+| `note` | local sound and ripple first, then `{stone, phase}`; the server echo is suppressed by a local fingerprint |
+| `glyph` | only when the intent is in `state.seats[mySeat].legal`; motif = 4 base tones + up to 4 recent stones |
+| `leave` | explicit Leave only; `pagehide` keeps the seat recoverable for the grace window |
+| `ping` | every 20 s while joined; RTT is shown in the optional drawer |
+| `reset` | host-only, hold-to-confirm; the client rejoins once after `bye(reset)` |
+
+| server frame | client reaction |
+|---|---|
+| `welcome` | seat, biome, role and token; switches the visual from solo practice to the live room |
+| `state` | four canvas layers, audio tier/filter, telemetry; `circle.damping.gain` is applied per seat |
+| `note` | valley timbre by source biome, pan by seat angle, 1–4-beat answer flare |
+| `glyph` | target-biome flare and an intent motif; locked icons stay honest |
+| `reject` | soft thud and unlock; never raw text on the play surface |
+| `tablet` | gong, then the verified 16×16 grid and chronicle overlay after the tail fades |
+| `error` / `bye` | drawer status; fatal codes fall back to honest solo practice without error spam |
+| `pong` | latency only |

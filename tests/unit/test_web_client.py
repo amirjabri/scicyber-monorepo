@@ -1,0 +1,300 @@
+"""Static audit of the single-file M5 client: seam, contract, no CDNs."""
+
+from __future__ import annotations
+
+import json
+import re
+from html.parser import HTMLParser
+from pathlib import Path
+
+from daykeeper_world.wire import (
+    WIRE_VERSION,
+    ErrorCode,
+    Glyph,
+    Join,
+    Leave,
+    Note,
+    Ping,
+    Reset,
+    bye,
+    error,
+    glyph_event,
+    note_event,
+    pong,
+    reject,
+    welcome,
+)
+from glyphlang.loom import select_loom_fold
+from glyphlang.protocol import IntentGlyph
+from shamanic_engine import load_balance_config
+
+ROOT = Path(__file__).resolve().parents[2]
+APP = ROOT / "apps" / "daykeeper-world"
+INDEX = APP / "web" / "index.html"
+MANIFEST = APP / "web" / "manifest.json"
+ICON = APP / "web" / "icon.svg"
+
+
+def _text() -> str:
+    return INDEX.read_text(encoding="utf-8")
+
+
+def _protocol() -> dict[str, object]:
+    match = re.search(
+        r'<script type="application/json" id="protocol">(.*?)</script>',
+        _text(),
+        re.DOTALL,
+    )
+    assert match is not None, "the protocol contract block is missing"
+    payload: dict[str, object] = json.loads(match.group(1))
+    return payload
+
+
+class _Audit(HTMLParser):
+    """Collect tags, resource URLs and script bodies from the single file."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.tags: list[tuple[str, dict[str, str]]] = []
+        self.script_texts: list[str] = []
+        self._script: list[str] | None = None
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        self.tags.append((tag, {key: value or "" for key, value in attrs}))
+        if tag == "script":
+            self._script = []
+
+    def handle_data(self, data: str) -> None:
+        if self._script is not None:
+            self._script.append(data)
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "script" and self._script is not None:
+            self.script_texts.append("".join(self._script))
+            self._script = None
+
+
+def test_index_is_present_and_mobile_ready() -> None:
+    text = _text()
+    assert '<canvas id="stage"' in text
+    assert 'name="viewport"' in text
+    assert "viewport-fit=cover" in text
+    assert "100dvh" in text
+    assert "touch-action: none" in text
+    assert "user-select: none" in text
+    assert "Math.min(window.devicePixelRatio, 2)" in text
+    assert "visualViewport" in text
+
+
+def test_scripts_are_sibling_blocks_with_no_nested_tags() -> None:
+    text = _text()
+    assert text.lower().count("<script") == 2
+    assert text.lower().count("</script>") == 2
+
+    audit = _Audit()
+    audit.feed(text)
+    scripts = [(tag, attrs) for tag, attrs in audit.tags if tag == "script"]
+    assert len(scripts) == 2
+    assert scripts[0][1].get("type") == "application/json"
+    assert scripts[0][1].get("id") == "protocol"
+    assert "src" not in scripts[0][1]
+    assert "src" not in scripts[1][1]
+    assert len(audit.script_texts) == 2
+    assert "<script" not in audit.script_texts[0].lower()
+    assert "<script" not in audit.script_texts[1].lower()
+
+    protocol_at = text.index('<script type="application/json" id="protocol">')
+    main_at = text.index("<script>", protocol_at + 1)
+    assert protocol_at < main_at
+
+
+def test_no_external_resources_or_executable_script_src() -> None:
+    text = _text()
+    audit = _Audit()
+    audit.feed(text)
+    for tag, attrs in audit.tags:
+        if tag not in {"script", "link", "img", "source", "iframe", "object", "embed"}:
+            continue
+        for key in ("src", "href", "data"):
+            value = attrs.get(key)
+            if value is None:
+                continue
+            assert not value.startswith(("http://", "https://", "//")), (tag, value)
+    assert "http://" not in text
+    assert "https://" not in text
+    assert "@import" not in text
+    assert "url(http" not in text
+    assert "<audio" not in text.lower()
+
+
+def test_no_text_chat_surfaces() -> None:
+    lowered = _text().lower()
+    for needle in (
+        "<input",
+        "<textarea",
+        "contenteditable",
+        "prompt(",
+        "alert(",
+        "confirm(",
+    ):
+        assert needle not in lowered, needle
+
+
+def test_transport_seam_and_single_socket_constructor() -> None:
+    text = _text()
+    assert "class MeshTransport" in text
+    assert "class WebSocketTransport extends MeshTransport" in text
+    assert "class SoloPracticeTransport extends MeshTransport" in text
+    assert text.count("new WebSocket(") == 1
+
+    start = text.index("class WebSocketTransport")
+    end = text.index("class SoloPracticeTransport")
+    assert "new WebSocket(" in text[start:end]
+    for method in ("connect(", "send(", "close(", "on("):
+        assert method in text
+
+
+def _server_frame_types() -> set[str]:
+    frames = [
+        welcome("r", 0, "tok", "Uma", "river_clay", "valley"),
+        note_event(0, 0, 0, 0, False),
+        glyph_event(0, "offer_feast", "river_clay", (0, 2, 4, 2), ("feast",)),
+        reject("bad_note", "x"),
+        error("malformed", "x"),
+        bye("left"),
+        pong(),
+    ]
+    return {str(frame["t"]) for frame in frames} | {"state", "tablet"}
+
+
+def test_protocol_block_matches_python_wire() -> None:
+    protocol = _protocol()
+    assert protocol["wire_version"] == WIRE_VERSION == 1
+
+    clients = {cls.__name__.lower() for cls in (Join, Note, Glyph, Leave, Ping, Reset)}
+    assert set(protocol["client_frames"]) == clients  # type: ignore[arg-type]
+    assert set(protocol["server_frames"]) == _server_frame_types()  # type: ignore[arg-type]
+    assert set(protocol["error_codes"]) == {  # type: ignore[arg-type]
+        code.value for code in ErrorCode
+    }
+    assert set(protocol["intents"]) == {  # type: ignore[arg-type]
+        intent.value for intent in IntentGlyph
+    }
+
+
+def test_protocol_block_matches_protocol_md() -> None:
+    markdown = (APP / "PROTOCOL.md").read_text(encoding="utf-8")
+    client_part = markdown.split("## Client → server", 1)[1].split(
+        "## Server → client", 1
+    )[0]
+    server_part = markdown.split("## Server → client", 1)[1].split(
+        "### `state` highlights", 1
+    )[0]
+    client_rows = re.findall(r"^\| `([a-z_]+)`", client_part, re.MULTILINE)
+    server_rows = re.findall(r"^\| `([a-z_]+)`", server_part, re.MULTILINE)
+
+    protocol = _protocol()
+    assert set(client_rows) == set(protocol["client_frames"])  # type: ignore[arg-type]
+    assert set(server_rows) == set(protocol["server_frames"])  # type: ignore[arg-type]
+
+
+def test_fold_thresholds_match_tier0_loom() -> None:
+    thresholds = _protocol()["fold_thresholds"]
+    assert thresholds == [0.40, 0.70, 0.85]
+
+    def fold(value: float) -> int:
+        if value < thresholds[0]:  # type: ignore[index, operator]
+            return 2
+        if value < thresholds[1]:  # type: ignore[index, operator]
+            return 4
+        if value < thresholds[2]:  # type: ignore[index, operator]
+            return 8
+        return 12
+
+    for value in (0.0, 0.3999, 0.40, 0.6999, 0.70, 0.8499, 0.85, 1.0):
+        assert fold(value) == select_loom_fold(value)
+
+
+def test_pentatonic_scale_matches_gdd() -> None:
+    assert _protocol()["pentatonic_midi"] == [62, 64, 67, 69, 71]
+
+
+def test_glyph_motifs_fit_the_wire_motif_bounds() -> None:
+    protocol = _protocol()
+    motifs = protocol["glyph_motifs"]
+    assert isinstance(motifs, dict)
+    assert set(motifs) == {
+        "offer_feast",
+        "warn_drought",
+        "request_bridge",
+        "call_mirror",
+        "propose_covenant",
+    }
+    for intent, motif in motifs.items():
+        assert len(motif) == 4, intent
+        assert all(0 <= int(tone) <= 4 for tone in motif), intent
+    assert 4 + int(protocol["glyph_motif_tail_max"]) <= 8  # type: ignore[arg-type]
+
+
+def test_interlock_and_audio_tiers_match_gdd() -> None:
+    protocol = _protocol()
+    assert protocol["interlock_gap"] == [1, 4]
+    assert protocol["interlock_grace"] == 1
+    assert protocol["audio_tiers"] == [0.35, 0.55, 0.75]
+    assert protocol["filter_hz"] == [320, 3400]
+
+
+def test_audio_is_procedural_and_has_no_media_files() -> None:
+    text = _text()
+    for needle in (
+        "AudioContext",
+        "createOscillator",
+        "createDelay",
+        "createStereoPanner",
+        "navigator.wakeLock",
+        ".resume()",
+    ):
+        assert needle in text, needle
+    lowered = text.lower()
+    for suffix in (".mp3", ".wav", ".ogg", ".m4a", ".aac", "<audio", "new audio("):
+        assert suffix not in lowered, suffix
+
+
+def test_manifest_and_icon_are_self_contained() -> None:
+    manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
+    assert manifest["display"] == "standalone"
+    assert manifest["start_url"] in {"./", "/"}
+    assert manifest["scope"] in {"./", "/"}
+    assert manifest["background_color"].startswith("#")
+    assert manifest["theme_color"].startswith("#")
+    assert manifest["icons"]
+    assert manifest["icons"][0]["src"].endswith("icon.svg")
+
+    icon = ICON.read_text(encoding="utf-8")
+    body = icon.replace('xmlns="http://www.w3.org/2000/svg"', "")
+    assert icon.lstrip().startswith("<svg")
+    assert "http://" not in body
+    assert "https://" not in body
+    assert "href=" not in icon
+    assert "<image" not in icon
+    assert "<script" not in icon
+
+
+def test_guardrails_for_file_scheme_beat_clamp_and_damping() -> None:
+    text = _text()
+    assert 'location.protocol !== "file:"' in text
+    assert "history.replaceState" in text
+    assert "const dt = Math.max(0, now - this.at);" in text
+    assert "applyDamping" in text
+    assert "voiceGain(seat)" in text
+    assert "mixBus" not in text
+
+
+def test_index_under_size_cap() -> None:
+    size = len(_text().encode("utf-8"))
+    assert 8 * 1024 < size < 160 * 1024
+
+
+def test_note_cap_matches_balance_config() -> None:
+    config = load_balance_config(ROOT / "configs" / "balance_v1.yaml")
+    assert _protocol()["note_cap"] == config.circle.max_notes_per_seat_per_window

@@ -217,3 +217,46 @@ surplus settles at `0.3571` (= `0.10 / 0.28`). A biome seeded at `eco 0.20`,
     skills/lineage/title; a fired tablet's `parent_hash` continues the chain. At
     most one tablet fires per Wayeb' window, after `evaluate_trecena` and the
     Kiln Gate both pass.
+
+### M5 implementation notes (Tier 3 sensory client)
+
+15. **Live mandala vs verified tablet.** The hub broadcasts no live 16x16 grid,
+    so the central mandala is client-synthesised. Its fold comes from
+    `circle.bloom` through the Tier 0 thresholds (`0.40/0.70/0.85`), and its
+    16x16 cells use the same D2/D4 orbit canonicalisation as `glyphlang.loom`
+    so the on-screen symmetry is exact for the fold. `alpha.regime` shapes
+    motion and colour temperature, not geometry. The Clay Tablet overlay is the
+    only mandala rendered from server truth: it draws the `tablet` frame's
+    `grid` verbatim and never re-folds it.
+16. **Audio tiers and damping.** The client mirrors §3.3: one unison drone below
+    `N = 0.35`, transitional harmonics to `0.55`, fifth/octave overtones to
+    `0.75`, and Euclidean `E(5,8)`/`E(7,12)` chimes above it. `circle.velocity`
+    drives the log-scaled low-pass (`320 Hz` at `dN <= -0.03` to `3400 Hz` at
+    `dN >= +0.05`, `tau = 0.28 s`). `circle.damping.gain` is applied to the
+    damping seat's voices only (local and incoming), never to the whole mix, so
+    one spamming seat recedes without ducking innocent players.
+17. **Honest solo practice.** `SoloPracticeTransport` never fabricates peer
+    seats, trust edges or a world economy. It shows the three valleys as unlit
+    contours, lights only the local seat, and labels its note-variety/density
+    "practice bloom" in the optional telemetry drawer. It runs at 120 BPM and
+    keeps the instrument responsive while the socket retries quietly; the 60 s
+    warm-up only adds a gentle share affordance, never an error toast.
+18. **Static route.** `GET /` serves `apps/daykeeper-world/web/index.html`;
+    `GET /manifest.json` and `GET /icon.svg` are same-origin text assets loaded
+    once at startup. A missing/oversized/mis-encoded asset returns `503` JSON on
+    those three routes while `/health`, `/api/tablets`, `/tick` and
+    `/ws/room/{room_id}` stay up. The document is room-agnostic: it accepts and
+    ignores `?room=`, because the client validates and rewrites the room id.
+19. **Motifs and limits.** A ritual motif is its fixed four-tone base plus up to
+    four recent local stones (4-8 tones in `0..4`). The client's note cap is
+    read from its protocol contract and asserted against
+    `circle.max_notes_per_seat_per_window`; the server remains the authority and
+    a `note_flood`/`glyph_limit` rejection produces a dull thud, not text.
+20. **Lifecycle guards.** The room id lives in `localStorage` and the
+    `seat_token` in per-tab `sessionStorage`; `history.replaceState` is skipped
+    on `file:` and wrapped against `SecurityError`. `BeatSync.phase` clamps
+    `dt = max(0, now - at)` so the phase is always in `[0, 16)`. A backgrounded
+    tab closes its socket without sending `leave`, leaving the 45 s reconnect
+    grace intact; `bye(replaced)` goes to honest solo instead of a tab war. The
+    client is a single file with no external scripts, styles, fonts, audio files
+    or service worker.

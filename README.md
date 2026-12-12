@@ -44,12 +44,33 @@ Milestone 4 evidence:
 .venv/bin/python -m daykeeper_world.cli.demo_m4
 ```
 
-The live hub (health/status only in M4; the browser UI lands in M5):
+The live hub now serves the Milestone 5 client at `/`; the same document runs as
+`file://` for honest solo practice:
 
 ```bash
 make run-server
-# curl http://127.0.0.1:8000/health
+# open http://127.0.0.1:8000/?room=night
+
+# phone + laptop on the same network (no auth/TLS; use a tunnel for remote play):
+make run-lan
+# open http://<lan-ip>:8000/?room=night on both devices
 ```
+
+There is no build step, no npm, no bundler, no service worker and no external
+script/style/font/audio dependency. A missing room id is generated as
+`circle-xxxx` and persisted in `localStorage`; a per-tab `seat_token` lives in
+`sessionStorage`, so a backgrounded phone reclaims its seat within the reconnect
+grace. Phones: headphones are recommended (the client shows a subtle
+headphone/silent-switch pictogram), and Add to Home Screen gives the fullscreen
+PWA shell from `manifest.json`.
+
+For a remote friends' night, expose the hub with a tunnel such as
+`cloudflared tunnel --url http://127.0.0.1:8000`; the client upgrades to
+`wss://` automatically. Do not expose the bare LAN server publicly: the M5 hub
+intentionally has no accounts or TLS.
+
+`make check` covers **432 tests** (M4's 403 plus the M5 static client audit,
+asset-loader and static-route suites).
 
 ## Warning: two packages are called `glyphlang`
 

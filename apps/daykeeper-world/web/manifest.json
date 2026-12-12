@@ -1,0 +1,19 @@
+{
+  "name": "Daykeeper World",
+  "short_name": "Daykeeper",
+  "description": "The Singing Circle: a wordless, seven-seat ritual.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#120d0a",
+  "theme_color": "#8a4b2f",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

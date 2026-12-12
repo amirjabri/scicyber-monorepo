@@ -9,6 +9,7 @@ from .clock import BeatClock
 from .config import ServerConfig
 from .rooms import JoinResult, Room, RoomRegistry, SeatView
 from .session import DayOutcome, GlyphDecision, NoteResult, RoomSession
+from .web_assets import WebAssets, default_web_dir, load_web_assets
 from .wire import WIRE_VERSION, decode_client_message
 
 __version__ = "0.2.0"
@@ -29,9 +30,12 @@ __all__ = [
     "SeatView",
     "ServerConfig",
     "TabletRecord",
+    "WebAssets",
     "WindowMetrics",
     "__version__",
     "decode_client_message",
+    "default_web_dir",
+    "load_web_assets",
     "trecena_label",
     "tzolkin_label",
 ]
