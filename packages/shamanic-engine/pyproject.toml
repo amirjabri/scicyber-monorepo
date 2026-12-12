@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "shamanic-engine"
-version = "0.1.0"
+version = "0.3.0"
 description = "Tier 2: deterministic world runner, daykeeper calendar, trust graph, meme ecology, oral archive"
 requires-python = ">=3.11"
 dependencies = ["glyphlang", "scicyber", "PyYAML>=6.0"]

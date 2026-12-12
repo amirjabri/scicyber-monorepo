@@ -19,8 +19,8 @@ Live local LLM inference, serverless WebRTC browser meshes, and physical LoRa/ES
 
 ## Active v1 Path
 
-- [ ] **Milestone 3 — Tier 1 Cybernetic Harness (`scicyber`)**
-  - `TopologyState` and `snapshot_to_topology` adapter (Tier 1 -> Tier 0 only).
+- [x] **Milestone 3 — Tier 1 Cybernetic Harness (`scicyber`)**
+  - `TopologyState` in Tier 1 (`scicyber/topology.py`); `snapshot_to_topology` in Tier 2 (`shamanic_engine/adapter.py`), importing Tier 0 `BiomeSnapshot` and Tier 1 `TopologyState`.
   - `HyperspaceAlphaController`: `Habit` / `Optimal` / `Turbulence` regime classifier and continuous steering gain `alpha` with strict `alpha = 0.0` bypass on technical queries.
   - `GlyphRuleSet` + bounded retry/backoff loop (`scicyber/harness.py`) with injected `sleep_fn` (zero wall-clock sleeps in tests).
   - `SteerableModelBackend` protocol, deterministic `MockSteerableBackend` (injected `random.Random`), canonical JSONL `StepTrace` logging, and fresh-subprocess import isolation test.

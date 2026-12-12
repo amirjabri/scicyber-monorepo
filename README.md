@@ -21,7 +21,7 @@ make check            # pytest + ruff + mypy
 ## Where to look
 
 * `GDD.md` — the design document. Constants in it are authoritative.
-* `ROADMAP.md` — milestones; M1 is complete.
+* `ROADMAP.md` — milestones; M1-M3 are complete.
 * `memory-bank/progress.md` — what each milestone changed and why.
 * `.clinerules` — the tier boundaries and the TDD workflow.
 
@@ -29,6 +29,12 @@ Milestone 1 evidence:
 
 ```bash
 .venv/bin/python -m daykeeper_world.cli.demo_m1
+```
+
+Milestone 3 evidence:
+
+```bash
+.venv/bin/python -m daykeeper_world.cli.demo_m3
 ```
 
 ## Warning: two packages are called `glyphlang`

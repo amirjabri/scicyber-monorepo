@@ -93,13 +93,13 @@ Norm-preserving middle-layer residual-stream steering:
 
 $$\mathbf{h}'_t = \frac{\|\mathbf{h}_t\|_2}{\|\mathbf{h}_t + \alpha \mathbf{v}\|_2} \left(\mathbf{h}_t + \alpha \mathbf{v}\right)$$
 
-* **Regime-aware gating (`HyperspaceAlphaController`):** technical query with no violations -> `alpha = 0.0`; `TURBULENCE` -> `0.50 x baseline`; `HABIT` -> `0.72 x`; `METASTABLE` -> `0.85 x`; `OPTIMAL_HYPERSPACE` -> `1.00 x` (`1.10 x` during *Wayeb'*), clamped to `max_alpha = 1.20`.
-* **Bounded retry:** on a post-generation invariant failure, back off `alpha <- 0.65 alpha`, append structured fix constraints, retry up to `max_retries = 2`. Persistent tone/dominator violations step the calibrated baseline down by `0.10`.
+* **Regime-aware gating (`HyperspaceAlphaController`):** technical query with no violations -> `alpha = 0.0`; `TURBULENCE` -> `0.50 x baseline`; `HABIT` -> anchors at `0.72 x`, rising continuously to `0.85 x` at the habit boundary; `METASTABLE` -> `0.85 x`; `OPTIMAL_HYPERSPACE` -> rising continuously from `0.85 x` at novelty `0.55` to `1.00 x` at novelty `0.75`, and `1.10 x` during *Wayeb'*, clamped to `max_alpha = 1.20`. Turbulence is a hard safety override; the technical-query check returns exactly `0.0` before any gain is evaluated.
+* **Bounded retry:** on a post-generation invariant failure, back off `alpha <- 0.65 alpha`, append structured fix constraints, retry up to `max_retries = 2`. Delays are `0.25 s` and then `0.50 s`, capped by `max_delay_s = 4.0 s`; tests inject a no-op sleep. Persistent tone/dominator violations step the calibrated baseline down by `0.10`.
 
 ## 6. Finalized Configuration & Core Contracts
 
 ### 6.1 Frozen balance configuration
-`configs/balance_v1.yaml` is the single source of tuning constants: `allee_cliff 0.30`, `regrowth_rate 0.14`, `carrying_capacity 1.00`, `spoilage_rate 0.28`, `harvest_rate 0.10`, `famine_threshold 0.40`; `fiedler_cut_threshold 0.35`, `ego_drift_rate 0.03`, `feast_trust_gain 0.08`, `hoard_asymmetry_penalty 0.12`; `replicator_dt 0.18`, `inter_biome_diffusion 0.06`, `wayeb_synergy_boost 0.35`; `concrescence.weights [0.28, 0.24, 0.24, 0.24]`, `ema_alpha 0.30`, `trecena_min_positive_days 10`, `trecena_min_net_growth 0.04`, `trecena_min_d_eff 2.40`; Monte Carlo targets: survival `0.35-0.60`, crisis `0.15-0.35`. No ecological, social or meme constant may be hardcoded in a `.py` file.
+`configs/balance_v1.yaml` is the single source of tuning constants: `allee_cliff 0.30`, `regrowth_rate 0.14`, `carrying_capacity 1.00`, `spoilage_rate 0.28`, `harvest_rate 0.10`, `famine_threshold 0.40`; `fiedler_cut_threshold 0.35`, `ego_drift_rate 0.03`, `feast_trust_gain 0.08`, `hoard_asymmetry_penalty 0.12`; `replicator_dt 0.18`, `inter_biome_diffusion 0.06`, `wayeb_synergy_boost 0.35`; `concrescence.weights [0.28, 0.24, 0.24, 0.24]`, `ema_alpha 0.30`, `trecena_min_positive_days 10`, `trecena_min_net_growth 0.04`, `trecena_min_d_eff 2.40`; Monte Carlo targets: survival `0.35-0.60`, crisis `0.15-0.35`. No ecological, social or meme constant may be hardcoded in a `.py` file. Tier 1 steering and retry constants are the exception in form only: because Tier 1 cannot read YAML, they live as frozen stdlib defaults in `ControllerConfig` and `RetryConfig`, and are recorded in §8.
 
 ### 6.2 32-byte hardware wire contract (`glyphlang/contracts.py`)
 `BEACON_MAGIC = b"SCYC"`, `BEACON_FMT = "!4sHBB4B3Bb3BH3s6sH"` -- `4s(magic) + H(day) + B(biome|wayeb) + B(N) + 4B(G,B,S,D) + 3B(loom_seed) + b(dN) + 3B(Deff,Fiedler,Phi) + H(covenant_mask) + 3s(motif) + 6s(node_id) + H(crc16)`. Exactly **32 bytes**, CRC-16/CCITT-FALSE. The contract is the byte stream: `unpack(pack(x)).pack() == pack(x)`.
@@ -119,7 +119,7 @@ $$\mathbf{h}'_t = \frac{\|\mathbf{h}_t\|_2}{\|\mathbf{h}_t + \alpha \mathbf{v}\|
 3. **100-seed Monte Carlo balance regression:** 100 unguided 365-day runs against `configs/balance_v1.yaml`; pass at 35-60% survival, 15-35% Habit/Faction-Split crises, zero NaN/unclipped probabilities.
 4. **Steering A/B calibration audit:** compare `alpha = 0` against adaptive steering over `configs/eval_dilemmas.jsonl`; pass at improved stewardship, `< 2%` drop on technical controls, and `>= 95%` post-retry acceptance.
 
-## 8. Implementation notes (M1-M2)
+## 8. Implementation notes (M1-M3)
 
 Three functional forms the GDD specifies by constant but not by equation, now
 fixed in code and recorded here so the document stays authoritative:
@@ -159,3 +159,11 @@ Measured, no relief, three GDD biomes: day 1 surpluses `0.2408-0.2940` (the
 level quoted for the starting eco); by day 30 `eco` reaches the cap and every
 surplus settles at `0.3571` (= `0.10 / 0.28`). A biome seeded at `eco 0.20`,
 `surplus 0.10` decays to `eco 0.0111`, `surplus 0.0071` -- it dries out.
+
+### M3 implementation notes (Tier 1 harness)
+
+4. **Participation ratio (`D_eff`).** For a four-vector `v`, `D_eff = (sum v_i^2)^2 / sum v_i^4`, in `[1, 4]`. The helper normalises by `max|v_i|` first; an all-zero vector returns `1.0` rather than raising or producing NaN. `TopologyState` validates `d_eff` in `[1, 4]`, separately from Tier 2's `norm_eff_dim` in `[1, 5]`.
+5. **Regime classification and gain.** Turbulence if `strain >= 0.65` or `coherence <= 0.30`; habit if `novelty <= 0.35` and `strain <= 0.35`; optimal if `novelty >= 0.55` and `coherence >= 0.55`; otherwise metastable. `lambda_2` is carried on `TopologyState` as spectral telemetry; M3 classification uses only `(novelty, coherence, strain)`. The gain anchors are habit `0.72 -> 0.85` over novelty `0..0.35`, metastable `0.85`, optimal `0.85 -> 1.00` over novelty `0.55..0.75`, turbulence `0.50`, resonance `x1.10` only in the optimal band, baseline `1.00`, clamp `[0, 1.20]`. A technical query returns exactly `0.0` before any gain is evaluated. `ControllerConfig` owns every threshold and scale; no literal is buried in the function.
+6. **Truth seam.** Tier 1's `GlyphRuleSet` validates an opaque JSON object (`symbol`, `tones`, `fields`) and accepts only when its bound `TruthValidator` returns OK. Tier 2's `glyphlang_truth_validator` maps that object to `GlyphUtterance`/`BiomeSnapshot` and calls `validate_utterance`; this is how `GL-HONEST-06` is enforced without Tier 1 naming a domain entity or importing `BiomeSnapshot`.
+7. **Adapter mapping.** `snapshot_to_topology` sets `lambda_2` from the Fiedler telemetry (clamped to `[0, 2]`), `d_eff` from the snapshot or the four-signal participation ratio when the snapshot carries `0.0`, `coherence` from mean trust (falling back to the weakest cut), `novelty` from `novelty_n`, and `strain` from `max(1 - eco, famine_stress, clash_phi)` unless supplied explicitly. Early in a run the starting surpluses are below `famine_threshold`, so `famine_stress = 1.0` and the adapter honestly reports turbulence; the synthetic regime sweep in `demo_m3` exercises the other bands.
+8. **Retry and trace.** `RetryConfig` defaults to `max_retries = 2`, delays `0.25 s` then `0.50 s` (capped at `4.0 s`), `alpha <- 0.65 alpha`, and a `0.10` step-down after consecutive tone/dominance rejections. Exhaustion returns a structured `HarnessOutcome(accepted=False, ...)` and never raises. `StepTrace` is canonical JSONL (`sort_keys=True`, compact separators), one line per attempt, with topology values, regime, gain, candidate, verdict and reason. Two fresh interpreters produce byte-identical traces and the global `random` state is unchanged because the mock backend uses only its injected `random.Random(seed)`.
