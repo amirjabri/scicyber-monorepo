@@ -26,7 +26,7 @@ Live local LLM inference, serverless WebRTC browser meshes, and physical LoRa/ES
   - `SteerableModelBackend` protocol, deterministic `MockSteerableBackend` (injected `random.Random`), canonical JSONL `StepTrace` logging, and fresh-subprocess import isolation test.
   - **Exit gate:** `make check` green, deterministic `StepTrace` replay verified, zero Tier 2/3 or ML imports in `scicyber`.
 
-- [x] **Milestone 4 — Tier 3 Live Multiplayer Hub (`apps/daykeeper-world`)**
+- [x] **Milestone 4 (`88f7660`) — Tier 3 Live Multiplayer Hub (`apps/daykeeper-world`)**
   - FastAPI `/ws/room/{room_id}` JSON hub plus `/health` and `/api/tablets`; 7 seats (two per valley + playable Human Trickster) with deterministic 1–7 scaling, opaque `seat_token` reconnects and grace holds; room create/reset by `room_id`.
   - Pure 16-beat `analyzer.py`: phase coherence (answers-only, `5/6` locked), turn-taking balance, dominance with acoustic damping hint, motif entropy, fracture; all timing manual/injected (zero wall-clock sleeps).
   - `session.py` bridges live metrics into `WorldRunner`, `snapshot_to_topology` and `HyperspaceAlphaController`; Tier 0/2 `GL-HONEST-06` gating with structured feedback; legal glyphs per seat on every state broadcast; glyphs mutate the next day and broadcast; *Wayeb'* Trecena fires sealed `ClayTablet`s.
