@@ -28,10 +28,10 @@ balance:
 	$(PYTHON) apps/daykeeper-world/src/daykeeper_world/cli/mc_balance.py --config configs/balance_v1.yaml --seeds 100 --days 365
 
 run-server:
-	$(UVICORN) daykeeper_world.server.app:app --reload --host 127.0.0.1 --port 8000
+	$(UVICORN) daykeeper_world.server:app --reload --host 127.0.0.1 --port 8000
 
 run-lan:
-	$(UVICORN) daykeeper_world.server.app:app --host 0.0.0.0 --port 8000
+	$(UVICORN) daykeeper_world.server:app --host 0.0.0.0 --port 8000
 
 init-memory:
 	mkdir -p memory-bank

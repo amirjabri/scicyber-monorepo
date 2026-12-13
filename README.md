@@ -44,8 +44,10 @@ Milestone 4 evidence:
 .venv/bin/python -m daykeeper_world.cli.demo_m4
 ```
 
-The live hub now serves the Milestone 5 client at `/`; the same document runs as
-`file://` for honest solo practice:
+The live hub serves the Milestone 5.1 Simulacrum client at `/`: a slate HUD,
+HTML/SVG ritual seals and carved stone pads over a server-state canvas, with a
+beat-synced heartbeat. The same document runs as `file://` for honest solo
+practice:
 
 ```bash
 make run-server
@@ -69,8 +71,9 @@ For a remote friends' night, expose the hub with a tunnel such as
 `wss://` automatically. Do not expose the bare LAN server publicly: the M5 hub
 intentionally has no accounts or TLS.
 
-`make check` covers **432 tests** (M4's 403 plus the M5 static client audit,
-asset-loader and static-route suites).
+`make check` covers **439 tests** (M4's 403 plus the M5/M5.1 static client
+audit, asset-loader, static-route suites and live-play guards). The make targets
+use the module-level ASGI app (`daykeeper_world.server:app`).
 
 ## Warning: two packages are called `glyphlang`
 

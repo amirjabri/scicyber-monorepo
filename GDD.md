@@ -260,3 +260,38 @@ surplus settles at `0.3571` (= `0.10 / 0.28`). A biome seeded at `eco 0.20`,
     grace intact; `bye(replaced)` goes to honest solo instead of a tab war. The
     client is a single file with no external scripts, styles, fonts, audio files
     or service worker.
+
+### M5.1 implementation notes (reference parity and live-play fixes)
+
+21. **Reference parity is presentation only.** The M5.1 client ports the reference
+    prototype's slate palette, regime/Trecena HUD, HTML/SVG ritual seals and
+    carved stone pads, whole-veil entry, right-side drawer and sealed tablet
+    card, plus its canvas craft (valley sectors, orbiting beads, drought cracks,
+    quadratic trust, polar sacred geometry, seat halos, ripples, travel waves).
+    The reference's local `CONFIG` world, `advanceDay`, `executeFeast`,
+    `computeFiedler`, `scheduleCompanionEcho`, `triggerKilnFiring`, sandbox
+    triggers and canvas seat switching are deliberately not ported; biomes,
+    trust, alpha, Trecena, archive and legal glyphs remain server state.
+22. **Live-play fixes.** A local note is counted once (the pre-M5.1 client
+    double-counted its own echo and hit the 8-note cap after four taps). A
+    transient socket close now falls back to honest solo while keeping the
+    WebSocket retrying; only `bye` or a fatal error closes it. Glyph frames send
+    `{intent, tones}` without a guessed `target`, so the server's legal set and
+    authoritative distressed biome always agree. Frame-handler errors are
+    reported to the drawer instead of being swallowed, solo fallback preserves
+    the player's seat/biome, ended voices disconnect, and both make targets use
+    `daykeeper_world.server:app`.
+23. **Reference voice recipes.** The client ports the reference's warm clay
+    drum/ocarina, glassy FM chime, wooden marimba and bent-pluck envelopes, but
+    all audible pitches snap to the GDD pentatonic `[62,64,67,69,71]`
+    (octaves/ratios are allowed). A soft `82 -> 38 Hz` heartbeat follows the
+    server's 500 ms beat (68 Hz in Wayeb'), is toggleable, and is independent of
+    the concrescence tier. The FDN reverb (`createDelay`) and per-seat
+    `circle.damping.gain` remain; there is no global damping bus and no audio
+    file.
+24. **Mandala composition.** The live mandala uses the GDD fold exactly
+    (`2/4/8/12` from `circle.bloom`) as a 16x16 polar lattice with the
+    reference's five highlighted polygon rings, spokes, glowing lattice nodes,
+    beat breath and note energy. The tablet overlay remains the only
+    server-verified 16x16 grid; it is drawn verbatim and never re-folded by the
+    client.

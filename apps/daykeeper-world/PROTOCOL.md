@@ -75,19 +75,26 @@ a clean room into the URL, keeps the room id in `localStorage` and a per-tab
 | client frame | client behaviour |
 |---|---|
 | `join` | sent once on socket open, with the stored token; the generated name is the only display text |
-| `note` | local sound and ripple first, then `{stone, phase}`; the server echo is suppressed by a local fingerprint |
-| `glyph` | only when the intent is in `state.seats[mySeat].legal`; motif = 4 base tones + up to 4 recent stones |
+| `note` | local sound and ripple first, then `{stone, phase}`; the server echo is suppressed and counted once |
+| `glyph` | only when legal; sends only `{intent, tones}` (4 base tones + up to 4 recent stones); the server chooses `target` |
 | `leave` | explicit Leave only; `pagehide` keeps the seat recoverable for the grace window |
 | `ping` | every 20 s while joined; RTT is shown in the optional drawer |
 | `reset` | host-only, hold-to-confirm; the client rejoins once after `bye(reset)` |
 
 | server frame | client reaction |
 |---|---|
-| `welcome` | seat, biome, role and token; switches the visual from solo practice to the live room |
-| `state` | four canvas layers, audio tier/filter, telemetry; `circle.damping.gain` is applied per seat |
+| `welcome` | seat, biome, role and token; promotes from solo; a transient close keeps retrying and promotes back on the next welcome |
+| `state` | slate HUD + HTML/SVG dock + server-state canvas + drawer; audio tier/filter; `circle.damping.gain` per seat |
 | `note` | valley timbre by source biome, pan by seat angle, 1–4-beat answer flare |
 | `glyph` | target-biome flare and an intent motif; locked icons stay honest |
 | `reject` | soft thud and unlock; never raw text on the play surface |
 | `tablet` | gong, then the verified 16×16 grid and chronicle overlay after the tail fades |
-| `error` / `bye` | drawer status; fatal codes fall back to honest solo practice without error spam |
+| `error` / `bye` | drawer status; transient closes keep the socket retrying; fatal codes or bye fall back to honest solo without error spam |
 | `pong` | latency only |
+
+The regime dot, 13-segment Trecena pill, five SVG ritual seals, five carved
+stone pads, entry veil, right-side drawer and sealed tablet card are HTML/SVG.
+The canvas is a server-state view. The reference prototype's local world,
+companion echo, quick-drought/sandbox triggers and seat switching are
+deliberately not ported. `heartbeat_hz` is local audio art (`82 -> 38 Hz`)
+synchronized to the server beat; it never changes the wire.

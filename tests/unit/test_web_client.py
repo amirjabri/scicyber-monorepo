@@ -298,3 +298,95 @@ def test_index_under_size_cap() -> None:
 def test_note_cap_matches_balance_config() -> None:
     config = load_balance_config(ROOT / "configs" / "balance_v1.yaml")
     assert _protocol()["note_cap"] == config.circle.max_notes_per_seat_per_window
+
+
+def test_makefile_uses_importable_uvicorn_target() -> None:
+    text = (ROOT / "Makefile").read_text(encoding="utf-8")
+    assert "daykeeper_world.server:app" in text
+    assert "daykeeper_world.server.app:app" not in text
+
+
+def test_tactile_html_dock_is_server_gated() -> None:
+    text = _text()
+    audit = _Audit()
+    audit.feed(text)
+    buttons = [(tag, attrs) for tag, attrs in audit.tags if tag == "button"]
+    stones = [a for _t, a in buttons if "stone-pad" in a.get("class", "").split()]
+    glyphs = [a for _t, a in buttons if "glyph-btn" in a.get("class", "").split()]
+    assert len(stones) == 5
+    assert {a.get("data-idx") for a in stones} == {"0", "1", "2", "3", "4"}
+    assert {a.get("data-key") for a in stones} == {"a", "s", "d", "f", "g"}
+    assert len(glyphs) == 5
+    assert {a.get("data-intent") for a in glyphs} == {
+        "offer_feast",
+        "warn_drought",
+        "request_bridge",
+        "call_mirror",
+        "propose_covenant",
+    }
+    for a in glyphs:
+        assert "locked" in a.get("class", "").split()
+        assert "available" not in a.get("class", "").split()
+    for needle in ("drawInstrument", "hitStone", "hitGlyph"):
+        assert needle not in text, needle
+
+
+def test_no_local_world_simulation_or_sandbox_cheats() -> None:
+    text = _text()
+    forbidden = (
+        "btnQuickDrought",
+        "sbDrought",
+        "sbFracture",
+        "sbWayeb",
+        "sbKiln",
+        "btnNextGen",
+        "advanceDay",
+        "executeFeast",
+        "computeFiedler",
+        "scheduleCompanionEcho",
+        "triggerKilnFiring",
+        "resetForNextGen",
+        "triggerRitual",
+        "state.valleys",
+        "state.playerSeat",
+        "SPOILAGE_RATE",
+        "ALLEE_CLIFF",
+        "DAY_SECONDS",
+    )
+    for needle in forbidden:
+        assert needle not in text, needle
+
+
+def test_heartbeat_and_reference_voice_recipes() -> None:
+    protocol = _protocol()
+    assert protocol["heartbeat_hz"] == [82, 38]
+    text = _text()
+    assert "playHeartbeat" in text
+    assert "VOICE_RECIPES" in text
+    for key in ("river_clay", "brine_flats", "oak_ridge", "trickster"):
+        assert key in text
+    for marker in ("2.01", "3.98", "0.52", "1.5"):
+        assert marker in text
+
+
+def test_own_note_echo_is_not_double_counted() -> None:
+    text = _text()
+    start = text.index("  onNote(frame) {")
+    end = text.index("  findAnswer(", start)
+    body = text[start:end]
+    assert body.count("this.bumpNotes(seat, 1);") == 1
+    assert "if (!consumed) this.bumpNotes(seat, 1);" in body
+    assert "if (sent) this.bumpNotes" in text
+
+
+def test_glyph_frame_does_not_guess_target() -> None:
+    text = _text()
+    assert "target: this.mostDistressed()" not in text
+    assert 'this.transport.send({ t: "glyph", intent, tones })' in text
+
+
+def test_transient_close_keeps_socket_retrying() -> None:
+    text = _text()
+    assert "keepSocket: true" in text
+    assert 'ws.close("fallback")' not in text
+    assert "scheduleReconnect" in text
