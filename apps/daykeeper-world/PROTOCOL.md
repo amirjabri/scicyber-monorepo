@@ -23,7 +23,7 @@ Endpoint: `ws://<host>/ws/room/<room_id>` (room ids: `[a-z0-9][a-z0-9_-]{0,31}`)
 | frame | fields |
 |---|---|
 | `welcome` | `v`, `room_id`, `seat`, `seat_token`, `name`, `biome`, `role`, `reconnected` |
-| `state` | `v`, `room_id`, `day`, `beat`, `window`, `wayeb`, `tzolkin`, `trecena`, `biomes`, `seats`, `score`, `trust`, `alpha`, `circle`, `live`, `warnings`, `events`, `archive` |
+| `state` | `v`, `room_id`, `day`, `beat`, `window`, `wayeb`, `tzolkin`, `trecena`, `biomes`, `seats`, `score`, `trust`, `alpha`, `circle`, `live`, `warnings`, `events`, `archive`, `memes`, `ancestor` |
 | `note` | `seat`, `stone`, `beat_phase`, `window`, `snapped` (server-stamped) |
 | `glyph` | `seat`, `intent`, `target`, `tones`, `accepted`, `effects` |
 | `draft` | `seat`, `window`, `visibility` (`full`/`rhythm`/`hidden`), `steps`, `glyph` | a trust-filtered staged preview; rhythm steps have `null` stones; hidden sends `[]` |
@@ -51,7 +51,10 @@ Endpoint: `ws://<host>/ws/room/<room_id>` (room ids: `[a-z0-9][a-z0-9_-]{0,31}`)
              "dominance": 0.333, "dominant_seat": 0, "motif_entropy": 0.97,
              "interlocks": 5, "fracture": false, "habit": false, "damping": null},
   "score": [[0, 0, 3], [0, 4, 1]],
-  "archive": {"tablets": 0, "latest": null, "legacy": {"preserved_skills": []}}
+  "archive": {"tablets": 0, "latest": null, "legacy": {"preserved_skills": []}},
+  "memes": {"clash": 0.42, "harmony": 0.0,
+            "norms": [0.2, 0.2, 0.2, 0.2, 0.2], "covenants": 0},
+  "ancestor": null
 }
 ```
 
@@ -126,3 +129,33 @@ full at `>= draft_full_trust` (0.60), rhythm-only at `>= draft_rhythm_trust`
 (0.35), and an empty hidden frame below it. `state.score` is the committed,
 unfiltered active loop. Stage-mode seats reject legacy `note` frames with
 `bad_stage`. The wire version remains **1**.
+
+### M5.4 sensory-integration additions (non-normative)
+
+Two additive read-only `state` paths expose the final backend subsystems. The
+wire version remains **1**; there are no new frames and no client-chosen world
+state.
+
+* **`memes`** — compact meme-ecology telemetry from Tier 2:
+  `{"clash": 0..1, "harmony": 0..1, "norms": [five biome-averaged frequencies],
+  "covenants": <count of synthesised norm pairs>}`. `clash` is normalised
+  `MemeState.clash_phi()`; `harmony` is normalised `MemeState.harmony_phi()`, so
+  it is `0` until a *Wayeb'* `propose_covenant` ratchets the clash pair to its
+  sacred value and rises afterwards. The client maps `clash` to an angular
+  chromatic split between fractal octaves and a micro-detune, and `harmony` to
+  overtone warmth; a covenant increment snaps the octaves into phase-lock with a
+  brief golden/indigo bloom.
+* **`ancestor`** — `null` on Generation I (an empty room archive). On Generation
+  II+ it is `{"generation": 1 + <room tablet count>, "digest": <sealed
+  tablet_hash>, "motif": [...], "grid": [[16 rows of 16 ints]]}` taken from the
+  room's most recent sealed `ClayTablet` (`verify_and_render_tablet`). The client
+  draws the `grid` verbatim at low alpha inside the deepest fractal octave and
+  biases *Wayeb'* shimmer accents toward `motif` tones.
+* **Autonomous Seat 6** — when no human holds Seat 6 and the previous closed bar
+  was a genuine `habit` (controller regime plus analyzer motif monotony) or a
+  single seat exceeded `trickster_dominance_threshold`, the server injects
+  `2..3` deterministic syncopated counter-steps into the open gaps of the bar,
+  ingests them into the analyzer, and publishes them as `[6, phase, stone]` rows
+  in `state.score`. The client lights Seat 6's trickster orb and shows a
+  read-only `(auto)` row in the Circle Voices roster. A human taking Seat 6
+  removes the autonomous rows on the very next broadcast.

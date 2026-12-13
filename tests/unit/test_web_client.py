@@ -470,3 +470,50 @@ def test_m53_scheduler_uses_absolute_bar_phase() -> None:
     assert "0.12" in text
     assert "D = clamp(Math.round(dEff), 1, 4)" in text
     assert "R0 = R_h / rho" in text
+
+
+def test_m54_sensory_state_paths_and_rendering() -> None:
+    text = _text()
+    protocol = _protocol()
+    paths = protocol["state_paths"]
+    assert isinstance(paths, list)
+    for key in (
+        "memes.clash",
+        "memes.harmony",
+        "memes.norms",
+        "memes.covenants",
+        "ancestor",
+    ):
+        assert key in paths, key
+    assert protocol["micro_detune_cents"] == 6
+    for marker in (
+        "state.memes",
+        "memes.clash",
+        "harmony",
+        "detuneCents",
+        "ancestor",
+        "drawFractal",
+        "(auto)",
+        "rosterRow",
+        "playShimmer",
+        "phaseSplit",
+    ):
+        assert marker in text, marker
+    # Reduced motion zeroes the clash split and the covenant bloom.
+    assert "const split = REDUCED ? 0 : clash" in text
+    assert "const covenantLive = !REDUCED" in text
+    # The ancestor grid is drawn verbatim inside the deepest octave (k = D).
+    assert "k === D && state.ancestor" in text
+    assert "clamp(r * 1.4, 18, R_h * 0.46)" in text
+    # Clash -> micro-detune is scaled by the protocol cap.
+    assert "PROTOCOL.micro_detune_cents" in text
+    # (auto) is derived client-side: empty Seat 6 plus seat-6 score rows.
+    assert "!seatSix.connected" in text
+    assert "this.score.has(6)" in text
+
+
+def test_protocol_md_documents_memes_and_ancestor() -> None:
+    markdown = (APP / "PROTOCOL.md").read_text(encoding="utf-8")
+    assert "memes" in markdown
+    assert "ancestor" in markdown
+    assert "WIRE_VERSION` stays **1**" in markdown

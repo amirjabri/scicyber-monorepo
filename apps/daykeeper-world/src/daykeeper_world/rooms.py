@@ -242,6 +242,8 @@ class Room:
             slot.connected = False
             slot.disconnected_at = None
         self.tokens.clear()
+        if self.session is not None and hasattr(self.session, "reset"):
+            self.session.reset()
         self.session = None
 
     def health(self) -> dict[str, object]:

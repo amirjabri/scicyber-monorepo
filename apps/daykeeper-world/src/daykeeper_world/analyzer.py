@@ -138,6 +138,18 @@ class BehavioralAnalyzer:
     def __len__(self) -> int:
         return len(self._events)
 
+    def phase_profile(self) -> dict[int, tuple[int, ...]]:
+        """Read-only occupancy of the open window: ``phase -> sorted stones``.
+
+        The autonomous Trickster uses this to place counter-steps in open gaps.
+        Both staged-loop commits and legacy notes are already ingested here, so
+        one profile sees every voice in the current bar.
+        """
+        profile: dict[int, list[int]] = {}
+        for event, _seq in self._events:
+            profile.setdefault(event.beat_phase, []).append(event.stone)
+        return {phase: tuple(sorted(stones)) for phase, stones in profile.items()}
+
     # -- pure scoring ---------------------------------------------------
     def metrics(self) -> WindowMetrics:
         """Score the current window without clearing it."""

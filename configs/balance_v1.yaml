@@ -81,3 +81,9 @@ circle:
   draft_full_trust: 0.60
   draft_rhythm_trust: 0.35
   stage_max_updates_per_window: 32
+  # M5.4: autonomous Trickster while Seat 6 has no human. The activation
+  # threshold is a prior-window max-seat share; the Habit branch additionally
+  # requires the analyzer's motif-monotony flag.
+  trickster_dominance_threshold: 0.70
+  trickster_habit_trigger: true
+  trickster_injected_steps: 3

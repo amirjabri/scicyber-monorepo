@@ -124,6 +124,9 @@ class Circle:
     draft_full_trust: float
     draft_rhythm_trust: float
     stage_max_updates_per_window: int
+    trickster_dominance_threshold: float
+    trickster_habit_trigger: bool
+    trickster_injected_steps: int
 
 
 @dataclass(frozen=True)
@@ -182,6 +185,23 @@ def _number(document: dict[str, Any], key: str, where: str) -> float:
 
 def _integer(document: dict[str, Any], key: str, where: str) -> int:
     return int(_number(document, key, where))
+
+
+def _flag(document: dict[str, Any], key: str, where: str) -> bool:
+    if key not in document:
+        raise ConfigError(f"missing key {key!r} in section {where!r}")
+    value = document[key]
+    if not isinstance(value, bool):
+        raise ConfigError(f"key {key!r} in {where!r} must be a boolean")
+    return value
+
+
+def _trickster_steps(section: dict[str, Any]) -> int:
+    """Read the injected-step count, bounded to the designed ``2..3`` window."""
+    steps = _integer(section, "trickster_injected_steps", "circle")
+    if not 2 <= steps <= 3:
+        raise ConfigError("circle.trickster_injected_steps must be 2 or 3")
+    return steps
 
 
 def load_balance_config(path: Path | str | None = None) -> BalanceConfig:
@@ -315,6 +335,11 @@ def load_balance_config(path: Path | str | None = None) -> BalanceConfig:
             stage_max_updates_per_window=_integer(
                 section, "stage_max_updates_per_window", "circle"
             ),
+            trickster_dominance_threshold=_number(
+                section, "trickster_dominance_threshold", "circle"
+            ),
+            trickster_habit_trigger=_flag(section, "trickster_habit_trigger", "circle"),
+            trickster_injected_steps=_trickster_steps(section),
         )
 
     def _concrescence() -> Concrescence:

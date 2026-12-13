@@ -156,3 +156,24 @@ def test_diffusion_is_order_independent() -> None:
 
 def test_entropy_is_finite_for_a_zero_vector() -> None:
     assert math.isfinite(norm_eff_dim((0.0,) * len(NORMS)))
+
+
+def test_harmony_phi_rises_only_after_a_covenant() -> None:
+    cfg = load_balance_config()
+    clashing = _state(
+        river_clay={"open_hearth_feast": 0.5, "crock_vaulting": 0.5}
+    )
+    assert clashing.clash_phi() > 0.0
+    assert clashing.harmony_phi() == 0.0
+    resolved, registry_after, info = advance(
+        clashing,
+        config=cfg,
+        trust=_trust(),
+        registry=CovenantRegistry.initial(cfg),
+        surplus={name: 0.30 for name in BIOMES},
+        is_wayeb=True,
+    )
+    assert info["covenants"] >= 1
+    assert registry_after.synthesized
+    assert resolved.clash_phi() < clashing.clash_phi()
+    assert resolved.harmony_phi() > 0.0

@@ -354,3 +354,33 @@ surplus settles at `0.3571` (= `0.10 / 0.28`). A biome seeded at `eco 0.20`,
     worker, local world simulation, or sandbox cheat returned. The single file
     remains below 160 KiB; the size, seam, external-resource, text-chat and
     per-seat damping guards remain part of `make check`.
+33. **Meme ecology telemetry (M5.4).** `state.memes` carries `clash` (normalised
+    `MemeState.clash_phi()`), `harmony` (normalised `harmony_phi()`, exactly `0`
+    before a covenant), `norms` (five biome-averaged frequencies) and `covenants`
+    (synthesised pair count). `clash` splits alternating fractal octaves by a
+    chromatic angular offset and applies a per-seat micro-detune scaled by
+    `PROTOCOL.micro_detune_cents`; `harmony` widens the filter and overtone
+    warmth. A covenant increment eases the split to zero (clean phase-lock) and
+    fires a brief golden/indigo bloom. Reduced motion forces the split and bloom
+    to zero.
+34. **Autonomous Trickster (M5.4).** While Seat 6 has no human, `RoomSession`
+    evaluates the previous closed bar. If `trickster_habit_trigger` is set, the
+    controller regime is `habit`, and the analyzer flags motif monotony, or if a
+    single active seat's share exceeds `trickster_dominance_threshold`, it places
+    `trickster_injected_steps` (2–3) deterministic counter-steps into the
+    least-occupied phases (fixed syncopation priority), answering the nearest
+    predecessor with a `complementary_steps` offset. The steps are ingested
+    before the window closes and published as seat-6 rows in `state.score`. A
+    human taking Seat 6 suppresses them on the next broadcast. No RNG is used.
+35. **Cultural-ROM ancestor (M5.4).** `state.ancestor` is `null` on Generation I
+    and the room's most recent sealed tablet on Generation II+: `{generation: 1 +
+    archive.count(room_id), digest, motif, grid}` rebuilt with
+    `verify_and_render_tablet`. The grid is drawn verbatim at low alpha inside
+    the deepest octave (`k = D`, side clamped to `R_h * 0.46` so a low `D_eff`
+    never stretches it over the horizon). During *Wayeb'* the synth plays one or
+    two ultra-quiet motif tones through the reverb bus on `beat % 8 == 0`,
+    beneath an active score.
+36. **Client size budget.** The single file is kept below the 160 KiB gate with
+    structural reclamation (shared score/roster helpers, one `byId` alias,
+    minified protocol JSON, compacted CSS/body indentation, dead-helper removal);
+    every M5/M5.3 static guard remains asserted.

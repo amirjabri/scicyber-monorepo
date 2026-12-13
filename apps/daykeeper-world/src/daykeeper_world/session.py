@@ -48,7 +48,7 @@ from shamanic_engine import (
     glyphlang_truth_validator,
     snapshot_to_topology,
 )
-from shamanic_engine.meme_ecology import CLASH_PAIR
+from shamanic_engine.meme_ecology import CLASH_PAIR, NORMS
 from shamanic_engine.oral_archive import TRECENA_DAYS, evaluate_trecena
 from shamanic_engine.world import HAAB_DAYS
 
@@ -78,6 +78,11 @@ def _room_seed(seed: int, room_id: str) -> int:
     """Derive a stable seed so two rooms never share a world by accident."""
     digest = hashlib.sha256(room_id.encode("utf-8")).digest()
     return (int(seed) * 1_000_003) ^ int.from_bytes(digest[:8], "big")
+
+
+def _clamp01(value: float) -> float:
+    """Clamp a number into ``[0, 1]``."""
+    return max(0.0, min(value, 1.0))
 
 
 @dataclass(frozen=True)
@@ -212,6 +217,10 @@ class RoomSession:
             allowed_symbols=frozenset(intent.value for intent in IntentGlyph),
             truth_validator=glyphlang_truth_validator,
         )
+        self.auto_steps: tuple[tuple[int, int], ...] = ()
+        self.auto_active = False
+        self._ancestor_key: tuple[int, str | None] | None = None
+        self._ancestor_cache: dict[str, Any] | None = None
 
     # -- small projections ----------------------------------------------
     @property
@@ -291,6 +300,113 @@ class RoomSession:
     def most_distressed(self) -> str:
         """The public default target for a ritual (most endangered biome)."""
         return self._most_distressed()
+
+    # -- M5.4 sensory telemetry -----------------------------------------
+    def _meme_summary(self) -> dict[str, Any]:
+        """Compact meme ecology telemetry pulled from ``WorldRunner``."""
+        memes = self.world.memes
+        registry = self.world.registry.matrix
+        n = len(NORMS)
+        biomes = max(1, len(memes.biomes))
+        clash_penalty = sum(
+            max(0.0, -registry[k][l]) for k in range(n) for l in range(k + 1, n)
+        )
+        harmony_bonus = sum(
+            max(0.0, registry[k][l]) for k in range(n) for l in range(k + 1, n)
+        )
+        clash_scale = clash_penalty * 0.5 * biomes
+        harmony_scale = harmony_bonus * 0.5 * biomes
+        clash = _clamp01(memes.clash_phi() / clash_scale) if clash_scale > 0 else 0.0
+        harmony = (
+            _clamp01(memes.harmony_phi() / harmony_scale)
+            if harmony_scale > 0
+            else 0.0
+        )
+        norms = [
+            self._round(sum(memes.freqs(biome)[k] for biome in memes.biomes) / biomes)
+            for k in range(n)
+        ]
+        return {
+            "clash": self._round(clash),
+            "harmony": self._round(harmony),
+            "norms": norms,
+            "covenants": len(self.world.registry.synthesized),
+        }
+
+    def _ancestor(self) -> dict[str, Any] | None:
+        """The room's most recent sealed tablet as cultural-ROM telemetry."""
+        count = self.archive.count(self.room_id)
+        if count == 0:
+            return None
+        key = (count, self.latest_hash)
+        if self._ancestor_key == key:
+            return self._ancestor_cache
+        record = self.archive.latest(self.room_id)
+        if record is None:
+            return None
+        tablet = self.archive.load(record.tablet_hash)
+        valid, _fold, grid = verify_and_render_tablet(tablet)
+        self._ancestor_cache = {
+            "generation": count + 1,
+            "digest": tablet.tablet_hash,
+            "motif": [int(tone) for tone in tablet.motif_tones],
+            "grid": grid if valid else None,
+        }
+        self._ancestor_key = key
+        return self._ancestor_cache
+
+    def _trickster_active(self) -> bool:
+        """Whether the unoccupied Seat 6 should fire counter-steps this bar."""
+        if not self._known_seat(6) or self._view(6).connected:
+            return False
+        if self.last_decision is None:
+            return False
+        cfg = self.balance.circle
+        prior = self.last_metrics
+        habit = (
+            cfg.trickster_habit_trigger
+            and self.last_decision.regime.value == "habit"
+            and prior.habit
+        )
+        dominant = (
+            prior.active_seats >= 2
+            and prior.dominance >= cfg.trickster_dominance_threshold
+        )
+        return habit or dominant
+
+    def _trickster_steps(self) -> tuple[tuple[int, int], ...]:
+        """Deterministic syncopated counter-steps in the current bar's gaps."""
+        profile = self.analyzer.phase_profile()
+        width = self.clock.beats_per_window
+        occupy = {phase: len(stones) for phase, stones in profile.items()}
+        priority = [2, 10, 6, 14, 1, 9, 5, 13, 3, 11, 7, 15, 0, 8, 4, 12]
+        order = sorted(
+            range(width),
+            key=lambda phase: (occupy.get(phase, 0), priority.index(phase))
+            if phase in priority
+            else (occupy.get(phase, 0), width + phase),
+        )
+        injected = min(int(self.balance.circle.trickster_injected_steps), width)
+        complement = self.balance.circle.complementary_steps or (2,)
+        steps: list[tuple[int, int]] = []
+        for index, phase in enumerate(sorted(order[:injected])):
+            answer: int | None = None
+            for gap in range(1, self.balance.circle.interlock_gap_max + 1):
+                neighbour = (phase - gap) % width
+                if profile.get(neighbour):
+                    answer = min(profile[neighbour])
+                    break
+            offset = complement[index % len(complement)]
+            stone = (answer + offset) % 5 if answer is not None else offset % 5
+            steps.append((phase, int(stone)))
+        return tuple(steps)
+
+    def reset(self) -> None:
+        """Drop per-bar autonomous and cached cultural-ROM state."""
+        self.auto_steps = ()
+        self.auto_active = False
+        self._ancestor_key = None
+        self._ancestor_cache = None
 
     # -- staged loop -----------------------------------------------------
     def stage(
@@ -381,6 +497,16 @@ class RoomSession:
             self.active_patterns[seat] = active
             for phase, stone in active:
                 self.analyzer.ingest(NoteEvent(seat=seat, stone=stone, beat_phase=phase))
+        # Autonomous Trickster: counter-steps are ingested before close, so they
+        # genuinely perturb this window's novelty and break Habit.
+        self.auto_steps = ()
+        self.auto_active = False
+        if self._trickster_active():
+            steps = self._trickster_steps()
+            for phase, stone in steps:
+                self.analyzer.ingest(NoteEvent(seat=6, stone=stone, beat_phase=phase))
+            self.auto_steps = steps
+            self.auto_active = True
         glyph_events: list[dict[str, Any]] = []
         rejects: list[tuple[int, dict[str, Any]]] = []
         for seat in sorted(connected):
@@ -965,6 +1091,11 @@ class RoomSession:
     def state(self) -> dict[str, Any]:
         """The compact world-state snapshot broadcast to the circle."""
         views = self._views()
+        auto_steps = (
+            self.auto_steps
+            if self.auto_steps and not self._view(6).connected
+            else ()
+        )
         metrics = self.last_metrics
         decision = self.last_decision
         if decision is None:
@@ -998,9 +1129,13 @@ class RoomSession:
                 "role": view.role,
                 "connected": view.connected,
                 "notes": (
-                    len(self.active_patterns.get(view.index, ()))
-                    if view.index in self.stage_seats
-                    else self.notes_this_window.get(view.index, 0)
+                    len(auto_steps)
+                    if auto_steps and view.index == 6
+                    else (
+                        len(self.active_patterns.get(view.index, ()))
+                        if view.index in self.stage_seats
+                        else self.notes_this_window.get(view.index, 0)
+                    )
                 ),
                 "legal": list(self.legal_glyphs(view.index)),
             }
@@ -1012,6 +1147,7 @@ class RoomSession:
             if view.connected
             for phase, stone in sorted(self.active_patterns.get(view.index, ()))
         ]
+        score.extend([[6, phase, stone] for phase, stone in auto_steps])
         return {
             "t": "state",
             "v": 1,
@@ -1088,6 +1224,8 @@ class RoomSession:
                 "latest": self.latest_hash,
                 "legacy": self.legacy,
             },
+            "memes": self._meme_summary(),
+            "ancestor": self._ancestor(),
         }
 
 

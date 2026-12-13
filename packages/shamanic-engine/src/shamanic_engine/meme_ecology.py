@@ -136,6 +136,24 @@ class MemeState:
                         total += penalty * min(row[k], row[l])
         return total
 
+    def harmony_phi(self) -> float:
+        """Reconciled compatibility: ``sum max(0, C_kl) * min(p_k, p_l)``.
+
+        Zero before a covenant ratchets the clash pair to its sacred value, and
+        positive afterwards; the counterpart of :meth:`clash_phi`.
+        """
+        if not self.compatibility:
+            return 0.0
+        total = 0.0
+        n = len(NORMS)
+        for row in self.matrix:
+            for k in range(n):
+                for l in range(k + 1, n):
+                    bonus = max(0.0, self.compatibility[k][l])
+                    if bonus:
+                        total += bonus * min(row[k], row[l])
+        return total
+
 
 def advance(
     state: MemeState,

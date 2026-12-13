@@ -141,7 +141,7 @@ def test_live_state_satisfies_the_client_state_contract(tmp_path: Path) -> None:
         response = client.post("/api/rooms/contract/tick", params={"beats": 16})
         assert response.status_code == 200
         state = response.json()["days"][0]
-    allowed_null = {"archive.latest", "circle.damping", "circle.dominant_seat"}
+    allowed_null = {"archive.latest", "circle.damping", "circle.dominant_seat", "ancestor"}
     paths = protocol["state_paths"]
     assert isinstance(paths, list)
     for path in paths:

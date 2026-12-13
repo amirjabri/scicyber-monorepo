@@ -21,7 +21,7 @@ make check            # pytest + ruff + mypy
 ## Where to look
 
 * `GDD.md` — the design document. Constants in it are authoritative.
-* `ROADMAP.md` — milestones; M1-M4 are complete.
+* `ROADMAP.md` — milestones; M1-M5.4 are complete.
 * `memory-bank/progress.md` — what each milestone changed and why.
 * `.clinerules` — the tier boundaries and the TDD workflow.
 * `apps/daykeeper-world/PROTOCOL.md` — the M4 JSON wire contract for the M5 client.
@@ -74,9 +74,14 @@ For a remote friends' night, expose the hub with a tunnel such as
 `wss://` automatically. Do not expose the bare LAN server publicly: the M5 hub
 intentionally has no accounts or TLS.
 
-`make check` covers **470 tests** (M4's 403 plus the M5/M5.1/M5.2 static
+`make check` covers **488 tests** (M4's 403 plus the M5/M5.1/M5.2 static
 client audit, asset-loader, static-route, live-room fan-out and reconnect
-guards). The server serializes join/leave/reconnect fan-out and protects a
+guards, plus the M5.3 staged loop and M5.4 sensory integration). M5.4 adds the
+additive wire-v1 `state.memes` telemetry (meme clash/harmony driving fractal
+phase-splitting, micro-detune, warmth and covenant phase-lock bloom), the
+config-driven autonomous Seat-6 Trickster, and `state.ancestor` (the latest
+sealed Clay Tablet drawn as the deepest-octave watermark with *Wayeb'* shimmer).
+The server serializes join/leave/reconnect fan-out and protects a
 reconnected seat from its old socket finalizer. The make targets use the
 module-level ASGI app (`daykeeper_world.server:app`). The package declares
 `websockets>=12`: base Uvicorn serves HTTP without it but rejects live
