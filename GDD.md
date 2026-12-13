@@ -295,3 +295,30 @@ surplus settles at `0.3571` (= `0.10 / 0.28`). A biome seeded at `eco 0.20`,
     beat breath and note energy. The tablet overlay remains the only
     server-verified 16x16 grid; it is drawn verbatim and never re-folded by the
     client.
+
+### M5.2 implementation notes (live-room presence)
+
+25. **Join/leave fan-out and replacement ownership.** Every membership change
+    (`join`, `leave`, reconnect with a valid `seat_token`) is serialized under
+    the room lock and broadcasts the resulting state to all sockets. A new
+    socket replaces the old one on the same seat; the old socket's finalizer
+    releases the seat only when it is still the registered socket. This closes
+    the live race where a phone's old socket disconnected the newly reclaimed
+    seat and made the peer disappear from every client.
+26. **Measured ceremony stage.** `resizeCanvas` measures the actual
+    `.top-hud` and `.bottom-dock` `getBoundingClientRect()` bounds, then centers
+    and clamps the arc/seat/mandala radii inside the clear zone. All seven seat
+    icons and the three valley arcs stay above the ritual glyphs and stone pads
+    on desktop and portrait mobile, including safe-area padding.
+27. **Seat presence.** Empty seats are faint hollow dashed campfires; connected
+    peers are solid valley-colored orbs with a crisp outer presence halo, a
+    bright inner core and a distinct diamond/third-eye mark on the Trickster
+    seat. The local seat uses the same orb plus a pulsing double halo. Every
+    incoming peer note pulses the source seat, expands a ripple and draws a lit
+    thread back to the previous speaker; compatible 1-4 beat interlocks add the
+    stronger gold flare. All of this is driven by server `state`/`note` frames.
+28. **Circle Voices.** The `I` drawer renders a read-only `Circle Voices (N/7)`
+    list for every connected seat: color dot, seat number, display name,
+    biome/role, `(you)` on the local seat and the live per-window note count.
+    Names are inserted with `textContent`, never `innerHTML`; there are no
+    inputs, chat controls or client-side membership edits.

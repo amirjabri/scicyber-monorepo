@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import time
 from pathlib import Path
 
 import pytest
@@ -152,3 +153,73 @@ def test_tick_is_disabled_without_manual_clock(tmp_path: Path) -> None:
     config = _config(tmp_path, manual_clock=False, sleep_fn=never)
     with TestClient(create_app(config)) as client:
         assert client.post("/api/rooms/r1/tick").status_code == 409
+
+
+def test_second_join_fans_out_both_connected_seats(tmp_path: Path) -> None:
+    with TestClient(create_app(_config(tmp_path))) as client, client.websocket_connect(
+        "/ws/room/r1"
+    ) as a:
+            a.send_json({"t": "join", "name": "Uma"})
+            assert a.receive_json()["t"] == "welcome"
+            first = _until(a, "state")
+            assert first["seats"][0]["connected"] is True
+            with client.websocket_connect("/ws/room/r1") as b:
+                b.send_json({"t": "join", "name": "Kal"})
+                assert b.receive_json()["t"] == "welcome"
+                joined_a = _until(a, "state")
+                joined_b = _until(b, "state")
+                for joined in (joined_a, joined_b):
+                    assert [seat["seat"] for seat in joined["seats"][:2]] == [0, 1]
+                    assert [seat["connected"] for seat in joined["seats"][:2]] == [
+                        True,
+                        True,
+                    ]
+                    assert joined["seats"][0]["name"] == "Uma"
+                    assert joined["seats"][1]["name"] == "Kal"
+
+
+def test_leave_fans_out_the_released_seat(tmp_path: Path) -> None:
+    with TestClient(create_app(_config(tmp_path))) as client, client.websocket_connect(
+        "/ws/room/r1"
+    ) as a:
+            a.send_json({"t": "join", "name": "Uma"})
+            assert a.receive_json()["t"] == "welcome"
+            _until(a, "state")
+            with client.websocket_connect("/ws/room/r1") as b:
+                b.send_json({"t": "join", "name": "Kal"})
+                assert b.receive_json()["t"] == "welcome"
+                _until(a, "state")
+                _until(b, "state")
+                b.send_json({"t": "leave"})
+                assert _until(b, "bye")["reason"] == "left"
+                released = _until(a, "state")
+                assert released["seats"][1]["connected"] is False
+                assert released["seats"][1]["name"] == ""
+
+
+def test_replaced_socket_cannot_clobber_the_reconnected_seat(tmp_path: Path) -> None:
+    with TestClient(create_app(_config(tmp_path))) as client, client.websocket_connect(
+        "/ws/room/r1"
+    ) as a:
+            a.send_json({"t": "join", "name": "Uma"})
+            assert a.receive_json()["t"] == "welcome"
+            _until(a, "state")
+            with client.websocket_connect("/ws/room/r1") as b:
+                b.send_json({"t": "join", "name": "Kal"})
+                token = b.receive_json()["seat_token"]
+                _until(a, "state")
+                _until(b, "state")
+                with client.websocket_connect("/ws/room/r1") as again:
+                    again.send_json(
+                        {"t": "join", "name": "Kal", "seat_token": token}
+                    )
+                    welcome = again.receive_json()
+                    assert welcome["seat"] == 1
+                    assert welcome["reconnected"] is True
+                    assert _until(b, "bye")["reason"] == "replaced"
+                    b.close()
+                    time.sleep(0.05)
+                    room = client.app.state.registry.get("r1")
+                    assert room is not None
+                    assert room.seats[1].connected is True
+                    assert client.app.state.hub.socket_for("r1", 1) is not None

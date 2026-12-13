@@ -98,3 +98,14 @@ The canvas is a server-state view. The reference prototype's local world,
 companion echo, quick-drought/sandbox triggers and seat switching are
 deliberately not ported. `heartbeat_hz` is local audio art (`82 -> 38 Hz`)
 synchronized to the server beat; it never changes the wire.
+
+### M5.2 live-room presence fixes (non-normative)
+
+A `join`, `leave` or valid-token replacement is serialized under the room lock
+and broadcasts the resulting `state` to every socket in the room, not only to
+the joining client. The reconnect path replaces the old socket; the old
+socket's finalizer may release the seat only while it is still the registered
+owner, so it can never unregister or disconnect the new peer. The wire fields
+are unchanged (`WIRE_VERSION` stays **1**). The telemetry drawer's read-only
+**Circle Voices** roster and the measured HUD/dock clear zone are presentation
+only; they do not add client-chosen world state.

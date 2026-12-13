@@ -125,6 +125,17 @@ button:focus-visible { outline: 2px solid var(--brine); outline-offset: 3px; }
 .badge.turbulence { background: rgba(232,72,56,.2); color: #ff7b6e; }
 .badge.metastable { background: rgba(168,117,255,.16); color: var(--trickster); }
 .badge.practice { background: rgba(139,149,165,.15); color: var(--text-muted); }
+.roster-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 10px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: var(--text-muted); }
+.roster-head span:last-child { color: var(--brine); letter-spacing: .08em; }
+.roster { display: flex; flex-direction: column; gap: 6px; }
+.roster-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px; background: rgba(255,255,255,.025); border: 1px solid var(--border-subtle); }
+.roster-dot { width: 9px; height: 9px; border-radius: 50%; flex: 0 0 auto; box-shadow: 0 0 8px currentColor; }
+.roster-seat { width: 20px; flex: 0 0 auto; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 9px; color: var(--text-muted); }
+.roster-main { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 1px; }
+.roster-name { font-size: 11px; font-weight: 600; color: var(--text-bright); overflow-wrap: anywhere; }
+.roster-you { color: var(--brine); font-size: 9px; font-weight: 600; letter-spacing: .08em; }
+.roster-meta { font-size: 9px; color: var(--text-muted); }
+.roster-notes { flex: 0 0 auto; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 9px; color: var(--text-muted); white-space: nowrap; }
 .metric-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .metric-card { background: rgba(255,255,255,.03); border: 1px solid var(--border-subtle); border-radius: 8px; padding: 8px; }
 .metric-label { font-size: 10px; color: var(--text-muted); margin-bottom: 2px; }
@@ -234,6 +245,8 @@ button:focus-visible { outline: 2px solid var(--brine); outline-offset: 3px; }
       <span id="t-cycle" class="badge">Trecena 0/13</span>
       <span id="t-regime" class="badge practice">Practice</span>
     </div>
+    <div class="roster-head"><span>Circle Voices</span><span id="t-roster-count">0/7</span></div>
+    <div id="t-roster" class="roster" aria-live="polite"></div>
     <div class="metric-grid">
       <div class="metric-card"><div class="metric-label">Bloom</div><div id="t-bloom" class="metric-val">-</div></div>
       <div class="metric-card"><div class="metric-label">Fiedler lambda2 (circle)</div><div id="t-lam-circle" class="metric-val">-</div></div>
@@ -1444,9 +1457,9 @@ class StageRenderer {
     this.mandalaEnergy = new Float32Array(16); this.symmetryCurrent = 4; this.lattice = new Float32Array(256);
     this.latticeKey = ""; this.seatPulse = new Array(7).fill(0);
     this.warnUntil = {}; this.fractureAt = 0; this.worldPulseAt = 0; this.lastSurplus = {};
-    this.resize();
+    this.resizeCanvas();
   }
-  resize() {
+  resizeCanvas() {
     const rect = this.canvas.getBoundingClientRect();
     this.dpr = Math.min(window.devicePixelRatio, 2) || 1;
     this.w = Math.max(1, rect.width || window.innerWidth || 1);
@@ -1454,13 +1467,19 @@ class StageRenderer {
     this.canvas.width = Math.round(this.w * this.dpr);
     this.canvas.height = Math.round(this.h * this.dpr);
     if (this.ctx) this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    const dockReserve = this.h < 700 ? 155 : 175;
-    const topReserve = 56;
-    const availH = Math.max(220, this.h - dockReserve - topReserve);
+    const hud = document.querySelector(".top-hud");
+    const dock = document.querySelector(".bottom-dock");
+    const hudBottom = hud ? Math.max(0, hud.getBoundingClientRect().bottom - rect.top) : 56;
+    const dockTop = dock ? dock.getBoundingClientRect().top - rect.top : this.h - 175;
+    const topBound = Math.min(this.h * 0.30, hudBottom + 12);
+    const bottomBound = Math.min(this.h, Math.max(topBound + 160, dockTop - 14));
+    const availH = Math.max(160, bottomBound - topBound);
     const cx = this.w / 2;
-    const cy = topReserve + availH * 0.5;
-    const R = Math.min(this.w * 0.41, availH * 0.44, 245);
-    this.layout = { cx, cy, R, arcR: R * 0.98, seatR: R * 0.72, mandalaR: R * 0.47 };
+    const cy = topBound + availH * 0.5;
+    const widthCap = this.w * 0.41;
+    const heightCap = Math.max(52, availH * 0.5 - 34);
+    const R = Math.min(widthCap, heightCap, 245);
+    this.layout = { cx, cy, R, arcR: R * 0.98, seatR: R * 0.72, mandalaR: R * 0.47, topBound, bottomBound };
     this.latticeKey = "";
   }
   setState(state) {
@@ -1900,9 +1919,10 @@ StageRenderer.prototype.drawSeats = function drawSeats(now, dt) {
     const data = seats.find((item) => item && item.seat === seat) || null;
     const connected = !!(data && data.connected);
     const role = data && data.role ? data.role : seatRole(seat);
-    const color = role === "trickster" ? TRICKSTER : biomeMeta(data && data.biome ? data.biome : seatBiome(seat)).rgb;
+    const biome = data && data.biome ? data.biome : seatBiome(seat);
+    const color = role === "trickster" ? TRICKSTER : biomeMeta(biome).rgb;
     const isSelf = seat === this.selfSeat;
-    const pulse = this.seatPulse[seat] || 0;
+    const pulse = clamp(this.seatPulse[seat] || 0, 0, 1);
     this.seatPulse[seat] = pulse * Math.pow(0.92, dt / 16.7);
     const notes = clamp(num(data && data.notes, 0), 0, 8);
     const radius = 7.5 + (notes / 8) * 2.5 + radiusFromPulse(pulse);
@@ -1910,65 +1930,92 @@ StageRenderer.prototype.drawSeats = function drawSeats(now, dt) {
     const damped = !!(damping && damping.seat === seat);
     ctx.save();
     ctx.translate(pos.x, pos.y);
-    ctx.globalAlpha = connected ? (damped ? 0.55 : 1) : 0.28;
+    ctx.globalAlpha = connected ? (damped ? 0.62 : 1) : 0.7;
     if (connected) {
-      const halo = ctx.createRadialGradient(0, 0, 1, 0, 0, radius * 3.2);
-      halo.addColorStop(0, rgba(color, 0.32 + pulse * 0.2));
-      halo.addColorStop(1, rgba(color, 0));
-      ctx.fillStyle = halo;
+      // Soft campfire glow plus a crisp outer presence halo for a peer.
+      const glow = ctx.createRadialGradient(0, 0, radius * 0.5, 0, 0, radius * 3.6);
+      glow.addColorStop(0, rgba(color, 0.34 + pulse * 0.28));
+      glow.addColorStop(0.55, rgba(color, 0.10 + pulse * 0.10));
+      glow.addColorStop(1, rgba(color, 0));
+      ctx.fillStyle = glow;
       ctx.beginPath();
-      ctx.arc(0, 0, radius * 3.2, 0, TAU);
+      ctx.arc(0, 0, radius * 3.6, 0, TAU);
       ctx.fill();
-    }
-    if (isSelf) {
-      ctx.strokeStyle = rgba(color, 0.45 + 0.35 * Math.sin(now * 0.004));
-      ctx.lineWidth = 2;
+      ctx.strokeStyle = rgba(color, 0.38 + pulse * 0.30);
+      ctx.lineWidth = 1.3;
       ctx.beginPath();
-      ctx.arc(0, 0, radius + 8 + pulse * 5, 0, TAU);
+      ctx.arc(0, 0, radius + 6 + pulse * 4, 0, TAU);
       ctx.stroke();
-    }
-    ctx.fillStyle = connected ? rgba(color, 0.95) : "rgba(139,149,165,0.18)";
-    ctx.shadowColor = connected ? color : "transparent";
-    ctx.shadowBlur = connected ? 14 + pulse * 16 : 0;
-    ctx.beginPath();
-    ctx.arc(0, 0, radius, 0, TAU);
-    ctx.fill();
-    if (connected) {
-      ctx.fillStyle = "rgba(255,255,255,0.8)";
+      ctx.fillStyle = rgba(color, 0.96);
+      ctx.shadowColor = color;
+      ctx.shadowBlur = 16 + pulse * 20;
       ctx.beginPath();
-      ctx.arc(0, 0, 2.8, 0, TAU);
+      ctx.arc(0, 0, radius, 0, TAU);
       ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = "rgba(255,255,255,0.92)";
+      ctx.beginPath();
+      ctx.arc(0, 0, 2.9 + pulse * 1.3, 0, TAU);
+      ctx.fill();
+      if (role === "trickster") {
+        ctx.strokeStyle = rgba(TRICKSTER, 0.95);
+        ctx.lineWidth = 1.4;
+        ctx.save();
+        ctx.rotate(Math.PI / 4);
+        ctx.strokeRect(-radius - 4, -radius - 4, (radius + 4) * 2, (radius + 4) * 2);
+        ctx.restore();
+        ctx.fillStyle = rgba(GOLD, 0.95);
+        ctx.beginPath();
+        ctx.moveTo(0, -radius - 11);
+        ctx.lineTo(3.4, -radius - 6.5);
+        ctx.lineTo(0, -radius - 2);
+        ctx.lineTo(-3.4, -radius - 6.5);
+        ctx.closePath();
+        ctx.fill();
+      }
+      if (isSelf) {
+        const first = 0.55 + 0.25 * Math.sin(now * 0.004);
+        const second = 0.28 + 0.18 * Math.sin(now * 0.004 + Math.PI);
+        ctx.strokeStyle = rgba(color, first);
+        ctx.lineWidth = 2.1;
+        ctx.beginPath();
+        ctx.arc(0, 0, radius + 10 + pulse * 6, 0, TAU);
+        ctx.stroke();
+        ctx.strokeStyle = rgba([230, 236, 245], second);
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.arc(0, 0, radius + 17 + pulse * 8, 0, TAU);
+        ctx.stroke();
+      }
+      if (damped) {
+        ctx.strokeStyle = rgba(DANGER, 0.55);
+        ctx.setLineDash([2, 3]);
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(0, 0, radius + 10, 0, TAU);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+      if (state && state.circle && state.circle.dominant_seat === seat) {
+        ctx.strokeStyle = rgba(GOLD, 0.35);
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(0, 0, radius + 15, 0, TAU);
+        ctx.stroke();
+      }
     } else {
-      ctx.setLineDash([2, 4]);
-      ctx.strokeStyle = "rgba(139,149,165,0.4)";
-      ctx.lineWidth = 1;
+      // Empty campfire: a hollow dashed outline, never a filled seat.
+      ctx.setLineDash([3, 5]);
+      ctx.strokeStyle = rgba(MIST, 0.32);
+      ctx.lineWidth = 1.4;
       ctx.beginPath();
-      ctx.arc(0, 0, radius + 2, 0, TAU);
+      ctx.arc(0, 0, radius + 3, 0, TAU);
       ctx.stroke();
       ctx.setLineDash([]);
-    }
-    if (role === "trickster") {
-      ctx.strokeStyle = rgba(TRICKSTER, connected ? 0.85 : 0.35);
-      ctx.lineWidth = 1.2;
-      ctx.save();
-      ctx.rotate(Math.PI / 4);
-      ctx.strokeRect(-radius - 4, -radius - 4, (radius + 4) * 2, (radius + 4) * 2);
-      ctx.restore();
-    }
-    if (damped) {
-      ctx.strokeStyle = rgba(DANGER, 0.55);
-      ctx.setLineDash([2, 3]);
+      ctx.strokeStyle = rgba(MIST, 0.16);
       ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.arc(0, 0, radius + 10, 0, TAU);
-      ctx.stroke();
-      ctx.setLineDash([]);
-    }
-    if (state && state.circle && state.circle.dominant_seat === seat) {
-      ctx.strokeStyle = rgba(GOLD, 0.35);
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.arc(0, 0, radius + 15, 0, TAU);
+      ctx.arc(0, 0, 2.2, 0, TAU);
       ctx.stroke();
     }
     ctx.restore();
@@ -2225,6 +2272,8 @@ class TelemetryDrawer {
     this.noticeEl = document.getElementById("t-notice");
     this.regimeEl = document.getElementById("t-regime");
     this.heartbeatEl = document.getElementById("t-heartbeat");
+    this.roster = document.getElementById("t-roster");
+    this.rosterCount = document.getElementById("t-roster-count");
     this.fields = {};
     for (const id of ["day", "cycle", "bloom", "lam-circle", "lam-world", "deff", "dominance", "trust", "warnings", "archive", "seat", "transport", "rtt", "window"]) {
       this.fields[id] = document.getElementById(`t-${id}`);
@@ -2305,7 +2354,56 @@ class TelemetryDrawer {
       return `<div class="valley-stat"><div class="valley-stat-top" style="color:${meta.color}"><span>${meta.label}</span><span>eco ${this.format(eco, 2)} / food ${this.format(surplus, 2)}</span></div><div class="bar-track"><div class="bar-fill" style="width:${Math.round(eco * 100)}%;background:${colour}"></div></div><div class="bar-track"><div class="bar-fill" style="width:${Math.round(surplus * 100)}%;background:#ffd166"></div></div></div>`;
     }).join("");
     this.share.textContent = this.app.shareUrl();
+    this.updateRoster(state);
     this.updateHost(state);
+  }
+  updateRoster(state) {
+    if (!this.roster || !this.rosterCount) return;
+    const seats = state && Array.isArray(state.seats) ? state.seats : [];
+    const connected = seats
+      .filter((seat) => seat && seat.connected && Number.isInteger(seat.seat))
+      .sort((left, right) => left.seat - right.seat);
+    this.rosterCount.textContent = `${connected.length}/7`;
+    const rows = connected.map((seat) => {
+      const row = document.createElement("div");
+      row.className = "roster-row";
+      const dot = document.createElement("span");
+      dot.className = "roster-dot";
+      const color = seat.role === "trickster" ? TRICKSTER : biomeMeta(seat.biome).rgb;
+      dot.style.background = rgba(color, 0.9);
+      dot.style.color = rgba(color, 0.9);
+      const number = document.createElement("span");
+      number.className = "roster-seat";
+      number.textContent = `S${seat.seat}`;
+      const main = document.createElement("div");
+      main.className = "roster-main";
+      const name = document.createElement("div");
+      name.className = "roster-name";
+      name.textContent = seat.name || `Voice ${seat.seat + 1}`;
+      if (seat.seat === this.app.mySeat) {
+        const you = document.createElement("span");
+        you.className = "roster-you";
+        you.textContent = " (you)";
+        name.appendChild(you);
+      }
+      const meta = document.createElement("div");
+      meta.className = "roster-meta";
+      meta.textContent = `${biomeMeta(seat.biome).label} / ${seat.role}`;
+      main.append(name, meta);
+      const notes = document.createElement("span");
+      notes.className = "roster-notes";
+      const count = this.app.notesFor(seat.seat);
+      notes.textContent = `${count} note${count === 1 ? "" : "s"}`;
+      row.append(dot, number, main, notes);
+      return row;
+    });
+    if (!rows.length) {
+      const empty = document.createElement("div");
+      empty.className = "hint";
+      empty.textContent = "No voices yet";
+      rows.push(empty);
+    }
+    this.roster.replaceChildren(...rows);
   }
   updateHost(state) {
     const reset = document.getElementById("t-reset");
@@ -2446,15 +2544,15 @@ class App {
     this.hud.bind(); this.dock.bind(); this.telemetry.bind(); this.tablet.bind(); this.veil.bind();
     this.hud.setMuted(this.synth.muted);
     this.telemetry.setHeartbeat(this.synth.heartbeatEnabled);
-    window.addEventListener("resize", () => this.renderer.resize());
-    if (window.visualViewport) window.visualViewport.addEventListener("resize", () => this.renderer.resize());
-    window.addEventListener("orientationchange", () => window.setTimeout(() => this.renderer.resize(), 120));
+    window.addEventListener("resize", () => this.renderer.resizeCanvas());
+    if (window.visualViewport) window.visualViewport.addEventListener("resize", () => this.renderer.resizeCanvas());
+    window.addEventListener("orientationchange", () => window.setTimeout(() => this.renderer.resizeCanvas(), 120));
     window.addEventListener("online", () => this.transport.wake());
     document.addEventListener("visibilitychange", () => this.onVisibility());
     window.addEventListener("pagehide", () => this.transport.suspend());
     window.addEventListener("pageshow", () => this.transport.wake());
     this.transport.start();
-    this.renderer.resize();
+    this.renderer.resizeCanvas();
     this.startLoop();
   }
   onVisibility() {
@@ -2521,6 +2619,7 @@ class App {
   }
   notesFor(seat) { return Number.isInteger(seat) ? (this.notesThisWindow.get(seat) || 0) : 0; }
   bumpNotes(seat, delta) { if (Number.isInteger(seat)) this.notesThisWindow.set(seat, Math.max(0, this.notesFor(seat) + delta)); }
+  countPeerNote(seat) { this.bumpNotes(seat, 1); }
   rememberEcho(stone) {
     const now = performance.now();
     this.localEchoes.push({ stone, at: now });
@@ -2612,13 +2711,16 @@ class App {
     const stone = clamp(Math.round(num(frame.stone, 0)), 0, 4);
     const phase = ((Math.round(num(frame.beat_phase, 0)) % 16) + 16) % 16;
     const window = Math.round(num(frame.window, 0));
+    const previous = this.recentNotes[this.recentNotes.length - 1] || null;
     const mine = seat === this.mySeat;
     const consumed = mine ? this.consumeEcho(stone) : false;
     if (mine) {
       if (!consumed) this.bumpNotes(seat, 1);
       if (!consumed) this.safeAudio(() => this.synth.playIncoming(stone, seat));
     } else {
+      this.countPeerNote(seat);
       this.safeAudio(() => this.synth.playIncoming(stone, seat));
+      if (previous && previous.seat !== seat) this.renderer.flare(previous.seat, seat, 0.45, false);
       const answer = this.findAnswer(seat, phase, window, stone);
       if (answer) {
         this.renderer.flare(answer.seat, seat, answer.weight, answer.complementary);
@@ -2629,6 +2731,7 @@ class App {
     const now = performance.now();
     this.recentNotes.push({ seat, stone, phase, window, at: now });
     this.recentNotes = this.recentNotes.filter((item) => now - item.at < 9000).slice(-16);
+    if (this.state) this.telemetry.updateRoster(this.state);
   }
   findAnswer(seat, phase, window, stone) {
     let best = null;

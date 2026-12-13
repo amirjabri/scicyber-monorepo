@@ -284,34 +284,37 @@ def create_app(config: ServerConfig | None = None) -> FastAPI:
             await socket.close(code=1008)
             return
 
-        result = room.join(message.name, message.seat_token, settings.monotonic_fn())
-        if not result.ok or result.seat is None or result.seat_token is None:
-            await hub.send(socket, error(ErrorCode.ROOM_FULL.value, result.reason))
-            await socket.close(code=1008)
-            return
-        seat = result.seat
-        if result.replaced:
-            old = hub.socket_for(room_id, seat)
-            if old is not None:
+        async with room.lock:
+            result = room.join(message.name, message.seat_token, settings.monotonic_fn())
+            if not result.ok or result.seat is None or result.seat_token is None:
+                await hub.send(socket, error(ErrorCode.ROOM_FULL.value, result.reason))
+                await socket.close(code=1008)
+                return
+            seat = result.seat
+            old = hub.socket_for(room_id, seat) if result.replaced else None
+            # Register the new owner before closing the old socket. Any
+            # in-flight old finalizer then sees the new owner and cannot
+            # unregister/disconnect the reconnected peer.
+            hub.register(room_id, seat, socket)
+            if old is not None and old is not socket:
                 await hub.send(old, bye("replaced"))
                 with suppress(RuntimeError, WebSocketDisconnect):
                     await old.close(code=1000)
-        hub.register(room_id, seat, socket)
-        session = room.ensure_session()
-        view = room.seat_views()[seat]
-        await hub.send(
-            socket,
-            welcome(
-                room_id,
-                seat,
-                result.seat_token,
-                view.name,
-                view.biome,
-                view.role,
-                result.reconnected,
-            ),
-        )
-        await hub.broadcast(room_id, session.state())
+            session = room.ensure_session()
+            view = room.seat_views()[seat]
+            await hub.send(
+                socket,
+                welcome(
+                    room_id,
+                    seat,
+                    result.seat_token,
+                    view.name,
+                    view.biome,
+                    view.role,
+                    result.reconnected,
+                ),
+            )
+            await hub.broadcast(room_id, session.state())
 
 
         try:
@@ -410,12 +413,18 @@ def create_app(config: ServerConfig | None = None) -> FastAPI:
             with suppress(RuntimeError, WebSocketDisconnect):
                 await socket.close(code=1011)
         finally:
-            hub.unregister(room_id, seat)
-            if room.seats[seat].connected:
-                room.disconnect(seat, settings.monotonic_fn())
-                if room.session is not None:
-                    with suppress(RuntimeError, WebSocketDisconnect):
-                        await hub.broadcast(room_id, room.session.state())
+            # A replaced/reconnected socket may still finish its receive loop
+            # after the new socket is registered. Serialize the ownership
+            # check with join/leave so an old finally can never unregister or
+            # disconnect the new peer; only the current owner releases a seat.
+            async with room.lock:
+                if hub.socket_for(room_id, seat) is socket:
+                    hub.unregister(room_id, seat)
+                    if room.seats[seat].connected:
+                        room.disconnect(seat, settings.monotonic_fn())
+                        if room.session is not None:
+                            with suppress(RuntimeError, WebSocketDisconnect):
+                                await hub.broadcast(room_id, room.session.state())
 
     return app
 

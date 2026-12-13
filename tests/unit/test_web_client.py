@@ -390,3 +390,52 @@ def test_transient_close_keeps_socket_retrying() -> None:
     assert "keepSocket: true" in text
     assert 'ws.close("fallback")' not in text
     assert "scheduleReconnect" in text
+
+
+def test_telemetry_drawer_has_a_read_only_circle_voices_roster() -> None:
+    text = _text()
+    assert 'id="t-roster"' in text
+    assert 'id="t-roster-count"' in text
+    assert "Circle Voices" in text
+    assert "updateRoster" in text
+    assert "this.roster.replaceChildren" in text
+    assert "this.app.notesFor(seat.seat)" in text
+    assert "(you)" in text
+    assert "<input" not in text.lower()
+
+
+def test_canvas_layout_measures_actual_hud_and_dock_heights() -> None:
+    text = _text()
+    assert "resizeCanvas" in text
+    assert "getBoundingClientRect" in text
+    assert '".top-hud"' in text
+    assert '".bottom-dock"' in text
+    assert "this.renderer.resizeCanvas" in text
+    start = text.index("  resizeCanvas() {")
+    end = text.index("  setState(", start)
+    body = text[start:end]
+    assert ".top-hud" in body and ".bottom-dock" in body
+    assert "getBoundingClientRect" in body
+    assert "dockTop" in body and "topBound" in body
+
+
+def test_incoming_peer_note_threads_previous_speaker_and_updates_roster() -> None:
+    text = _text()
+    start = text.index("  onNote(frame) {")
+    end = text.index("  findAnswer(", start)
+    body = text[start:end]
+    assert body.count("this.bumpNotes(seat, 1);") == 1
+    assert "this.countPeerNote(seat);" in body
+    assert "this.renderer.flare(previous.seat, seat" in body
+    assert "this.telemetry.updateRoster(this.state);" in body
+
+
+def test_connected_seat_presence_is_unmistakable() -> None:
+    text = _text()
+    start = text.index("StageRenderer.prototype.drawSeats")
+    end = text.index("function radiusFromPulse", start)
+    body = text[start:end]
+    assert "isSelf" in body
+    assert "role === \"trickster\"" in body
+    assert "setLineDash" in body
+    assert "outer presence halo" in body.lower() or "presence" in body.lower()
