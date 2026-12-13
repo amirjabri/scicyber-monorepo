@@ -34,6 +34,7 @@ class ErrorCode(StrEnum):
     TOO_LARGE = "too_large"
     UNKNOWN_TYPE = "unknown_type"
     RESET_DENIED = "reset_denied"
+    OBSERVER_READONLY = "observer_readonly"
     INTERNAL = "internal"
 
 
@@ -50,6 +51,7 @@ class WireError(ValueError):
 class Join:
     name: str
     seat_token: str | None = None
+    observer: bool = False
 
 
 @dataclass(frozen=True)
@@ -168,7 +170,10 @@ def decode_client_message(
     if kind == "join":
         name = _require_str(payload.get("name"), "name", limit=64)
         token = _optional_str(payload.get("seat_token"), "seat_token", limit=256)
-        return Join(name=name, seat_token=token)
+        observer = payload.get("observer", False)
+        if not isinstance(observer, bool):
+            raise _fail(ErrorCode.MALFORMED, "observer must be a boolean")
+        return Join(name=name, seat_token=token, observer=observer)
     if kind == "note":
         stone = _require_int(payload.get("stone"), "stone")
         if not 0 <= stone <= 4:
@@ -245,12 +250,14 @@ def decode_client_message(
 
 def welcome(
     room_id: str,
-    seat: int,
-    seat_token: str,
+    seat: int | None,
+    seat_token: str | None,
     name: str,
     biome: str,
     role: str,
     reconnected: bool = False,
+    *,
+    observer: bool = False,
 ) -> dict[str, Any]:
     """The first frame a joining client receives."""
     return {
@@ -263,6 +270,7 @@ def welcome(
         "biome": biome,
         "role": role,
         "reconnected": reconnected,
+        "observer": observer,
     }
 
 

@@ -153,3 +153,37 @@ def test_draft_builder_keeps_null_stones_for_rhythm_only() -> None:
     assert rhythm["steps"] == [[0, None]] and rhythm["glyph"] is None
     assert hidden["steps"] == [] and hidden["visibility"] == "hidden"
     json.dumps([full, rhythm, hidden])
+
+
+def test_join_observer_defaults_to_false() -> None:
+    assert _decode({"t": "join", "name": "Hearth"}) == Join("Hearth", None, False)
+    assert _decode(
+        {"t": "join", "name": "Hearth", "seat_token": "abc", "observer": False}
+    ) == Join("Hearth", "abc", False)
+
+
+def test_join_observer_true_is_preserved() -> None:
+    assert _decode({"t": "join", "name": "Hearth", "observer": True}) == Join(
+        "Hearth", None, True
+    )
+
+
+@pytest.mark.parametrize("value", ["true", 1, 0, [], {}])
+def test_join_observer_must_be_a_boolean(value: object) -> None:
+    with pytest.raises(WireError) as exc:
+        _decode({"t": "join", "name": "Hearth", "observer": value})
+    assert exc.value.code is ErrorCode.MALFORMED
+    assert "observer" in exc.value.reason
+
+
+def test_welcome_observer_shape_is_explicit() -> None:
+    observer = welcome(
+        "night", None, None, "Hearth", "", "observer", observer=True
+    )
+    assert observer["seat"] is None
+    assert observer["seat_token"] is None
+    assert observer["observer"] is True
+    player = welcome("night", 0, "tok", "Uma", "river_clay", "valley")
+    assert player["observer"] is False
+    assert player["seat"] == 0 and player["seat_token"] == "tok"
+    assert "observer_readonly" in {code.value for code in ErrorCode}

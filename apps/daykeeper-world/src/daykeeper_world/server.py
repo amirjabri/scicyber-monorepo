@@ -24,7 +24,7 @@ from shamanic_engine import load_balance_config
 from . import __version__
 from .archive_store import ArchiveStore, TabletRecord
 from .config import ServerConfig
-from .rooms import Room, RoomRegistry
+from .rooms import Room, RoomRegistry, sanitize_name
 from .session import RoomSession
 from .web_assets import WebAssets, default_web_dir, load_web_assets
 from .wire import (
@@ -64,10 +64,11 @@ def _missing_asset(name: str) -> JSONResponse:
 
 
 class RoomHub:
-    """The live sockets of every room, keyed by room then seat."""
+    """The live sockets of every room: player seats plus zero-seat observers."""
 
     def __init__(self) -> None:
         self.connections: dict[str, dict[int, WebSocket]] = {}
+        self.observers: dict[str, dict[int, WebSocket]] = {}
 
     def register(self, room_id: str, seat: int, socket: WebSocket) -> None:
         self.connections.setdefault(room_id, {})[seat] = socket
@@ -80,6 +81,24 @@ class RoomHub:
         if not room:
             self.connections.pop(room_id, None)
 
+    def register_observer(self, room_id: str, socket: WebSocket) -> None:
+        self.observers.setdefault(room_id, {})[id(socket)] = socket
+
+    def unregister_observer(self, room_id: str, socket: WebSocket) -> bool:
+        room = self.observers.get(room_id)
+        if room is None:
+            return False
+        removed = room.pop(id(socket), None) is not None
+        if not room:
+            self.observers.pop(room_id, None)
+        return removed
+
+    def stage_present(self, room_id: str) -> bool:
+        return bool(self.observers.get(room_id))
+
+    def observer_sockets(self, room_id: str) -> tuple[WebSocket, ...]:
+        return tuple(self.observers.get(room_id, {}).values())
+
     def socket_for(self, room_id: str, seat: int) -> WebSocket | None:
         return self.connections.get(room_id, {}).get(seat)
 
@@ -90,10 +109,20 @@ class RoomHub:
         except (RuntimeError, WebSocketDisconnect, BrokenResourceError, ClosedResourceError):
             return False
 
-    async def broadcast(self, room_id: str, payload: dict[str, Any]) -> None:
+    async def broadcast(
+        self, room_id: str, payload: dict[str, Any], *, observers: bool = True
+    ) -> None:
         for seat, socket in sorted(dict(self.connections.get(room_id, {})).items()):
             if not await self.send(socket, payload):
                 self.unregister(room_id, seat)
+        if not observers:
+            return
+        for key, socket in sorted(dict(self.observers.get(room_id, {})).items()):
+            if not await self.send(socket, payload):
+                self.unregister_observer(room_id, socket)
+
+    async def broadcast_players(self, room_id: str, payload: dict[str, Any]) -> None:
+        await self.broadcast(room_id, payload, observers=False)
 
     async def close_room(self, room_id: str, reason: str) -> None:
         for seat, socket in sorted(dict(self.connections.get(room_id, {})).items()):
@@ -101,6 +130,32 @@ class RoomHub:
             with suppress(RuntimeError, WebSocketDisconnect):
                 await socket.close(code=1000)
             self.unregister(room_id, seat)
+        for key, socket in sorted(dict(self.observers.get(room_id, {})).items()):
+            await self.send(socket, bye(reason))
+            with suppress(RuntimeError, WebSocketDisconnect):
+                await socket.close(code=1000)
+            self.unregister_observer(room_id, socket)
+
+
+def _sync_stage(room: Room, room_id: str, hub: RoomHub) -> None:
+    """Copy hearth presence into the session's transport snapshot."""
+    if room.session is not None:
+        room.session.stage_present = hub.stage_present(room_id)
+
+
+async def _release_observer(
+    room_id: str, room: Room, hub: RoomHub, socket: WebSocket
+) -> bool:
+    """Unregister one observer; fan out state only on a real presence edge."""
+    before = hub.stage_present(room_id)
+    if not hub.unregister_observer(room_id, socket):
+        return False
+    after = hub.stage_present(room_id)
+    changed = before != after
+    if changed and room.session is not None:
+        room.session.stage_present = after
+        await _broadcast_state_with_drafts(room_id, room, hub)
+    return changed
 
 
 async def _broadcast_state_with_drafts(
@@ -110,6 +165,7 @@ async def _broadcast_state_with_drafts(
     session = room.session
     if session is None:
         return
+    _sync_stage(room, room_id, hub)
     await hub.broadcast(room_id, session.state())
     views = room.seat_views()
     for recipient in views:
@@ -153,6 +209,7 @@ async def _pump(
             if session is None or room.connected_count() == 0:
                 continue
             async with room.lock:
+                _sync_stage(room, room_id, hub)
                 for outcome in session.advance_beats(1):
                     await _broadcast_outcome(room_id, room, outcome, hub)
 
@@ -273,6 +330,7 @@ def create_app(config: ServerConfig | None = None) -> FastAPI:
         if not 1 <= int(beats) <= 128:
             raise HTTPException(status_code=400, detail="beats must be in 1..128")
         async with room.lock:
+            _sync_stage(room, room_id, hub)
             outcomes = session.advance_beats(int(beats))
             for outcome in outcomes:
                 await _broadcast_outcome(room_id, room, outcome, hub)
@@ -318,6 +376,70 @@ def create_app(config: ServerConfig | None = None) -> FastAPI:
             await socket.close(code=1008)
             return
 
+        if message.observer:
+            async with room.lock:
+                before = hub.stage_present(room_id)
+                session = room.ensure_session()
+                hub.register_observer(room_id, socket)
+                session.stage_present = True
+                await hub.send(
+                    socket,
+                    welcome(
+                        room_id,
+                        None,
+                        None,
+                        sanitize_name(message.name, "Hearth"),
+                        "",
+                        "observer",
+                        observer=True,
+                    ),
+                )
+                await hub.send(socket, session.state())
+                if not before:
+                    await hub.broadcast_players(room_id, session.state())
+            try:
+                while True:
+                    try:
+                        raw = await socket.receive_text()
+                    except (WebSocketDisconnect, RuntimeError):
+                        break
+                    try:
+                        message = decode_client_message(
+                            raw, max_bytes=settings.max_message_bytes
+                        )
+                    except WireError as exc:
+                        await hub.send(socket, error(exc.code.value, exc.reason))
+                        if exc.code is ErrorCode.TOO_LARGE:
+                            with suppress(RuntimeError, WebSocketDisconnect):
+                                await socket.close(code=1009)
+                            break
+                        continue
+                    if isinstance(message, Ping):
+                        await hub.send(socket, pong())
+                        continue
+                    if isinstance(message, Leave):
+                        await hub.send(socket, bye("left"))
+                        with suppress(RuntimeError, WebSocketDisconnect):
+                            await socket.close(code=1000)
+                        break
+                    await hub.send(
+                        socket,
+                        reject(
+                            ErrorCode.OBSERVER_READONLY.value,
+                            "observers are read-only",
+                        ),
+                    )
+            except (WebSocketDisconnect, RuntimeError):
+                pass
+            except Exception as exc:  # noqa: BLE001  # pragma: no cover
+                await hub.send(socket, error(ErrorCode.INTERNAL.value, str(exc)))
+                with suppress(RuntimeError, WebSocketDisconnect):
+                    await socket.close(code=1011)
+            finally:
+                async with room.lock:
+                    await _release_observer(room_id, room, hub, socket)
+            return
+
         async with room.lock:
             result = room.join(message.name, message.seat_token, settings.monotonic_fn())
             if not result.ok or result.seat is None or result.seat_token is None:
@@ -335,6 +457,7 @@ def create_app(config: ServerConfig | None = None) -> FastAPI:
                 with suppress(RuntimeError, WebSocketDisconnect):
                     await old.close(code=1000)
             session = room.ensure_session()
+            _sync_stage(room, room_id, hub)
             view = room.seat_views()[seat]
             await hub.send(
                 socket,

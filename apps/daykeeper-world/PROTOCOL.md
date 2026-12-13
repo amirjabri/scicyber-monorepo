@@ -1,4 +1,4 @@
-# Daykeeper World — M4 Wire Protocol (v1)
+# Daykeeper World — Wire Protocol (v1)
 
 The hub speaks JSON text frames. One socket carries both the fast note fan-out
 and the compact world-state snapshots; Milestone 5's `MeshTransport` seam wraps
@@ -10,7 +10,7 @@ Endpoint: `ws://<host>/ws/room/<room_id>` (room ids: `[a-z0-9][a-z0-9_-]{0,31}`)
 
 | frame | fields | notes |
 |---|---|---|
-| `join` | `name` (1–64 chars), `seat_token` (optional), `v` (optional, 1) | must be the first frame |
+| `join` | `name` (1–64 chars), `seat_token` (optional), `observer` (optional bool, default `false`), `v` (optional, 1) | must be the first frame; an observer allocates no seat |
 | `note` | `stone` 0–4, `phase` 0–15 optional | phase is a hint; the server snaps it within ±1 beat |
 | `glyph` | `intent`, `tones` (4–8 ints 0–4), `target` optional, `attached_tablet_hash` optional | `seal_covenant` is accepted as an alias for `propose_covenant` |
 | `stage` | `steps` (≤8 `[[phase, stone]]` pairs, unique phase 0–15, stone 0–4), `glyph` optional/null | a full next-bar loop pattern; `bad_stage` for invalid shape/duplicates/cap |
@@ -22,8 +22,8 @@ Endpoint: `ws://<host>/ws/room/<room_id>` (room ids: `[a-z0-9][a-z0-9_-]{0,31}`)
 
 | frame | fields |
 |---|---|
-| `welcome` | `v`, `room_id`, `seat`, `seat_token`, `name`, `biome`, `role`, `reconnected` |
-| `state` | `v`, `room_id`, `day`, `beat`, `window`, `wayeb`, `tzolkin`, `trecena`, `biomes`, `seats`, `score`, `trust`, `alpha`, `circle`, `live`, `warnings`, `events`, `archive`, `memes`, `ancestor` |
+| `welcome` | `v`, `room_id`, `seat` (null for observers), `seat_token` (null for observers), `name`, `biome`, `role`, `reconnected`, `observer` |
+| `state` | `v`, `room_id`, `stage_present`, `day`, `beat`, `window`, `wayeb`, `tzolkin`, `trecena`, `biomes`, `seats`, `score`, `trust`, `alpha`, `circle`, `live`, `warnings`, `events`, `archive`, `memes`, `ancestor` |
 | `note` | `seat`, `stone`, `beat_phase`, `window`, `snapped` (server-stamped) |
 | `glyph` | `seat`, `intent`, `target`, `tones`, `accepted`, `effects` |
 | `draft` | `seat`, `window`, `visibility` (`full`/`rhythm`/`hidden`), `steps`, `glyph` | a trust-filtered staged preview; rhythm steps have `null` stones; hidden sends `[]` |
@@ -37,6 +37,7 @@ Endpoint: `ws://<host>/ws/room/<room_id>` (room ids: `[a-z0-9][a-z0-9_-]{0,31}`)
 
 ```json
 {
+  "stage_present": false,
   "trecena": {"start_day": 349, "days": 1, "gate": null},
   "seats": [{"seat": 0, "name": "Uma", "biome": "river_clay", "role": "valley",
              "connected": true, "notes": 2,
@@ -62,7 +63,8 @@ Endpoint: `ws://<host>/ws/room/<room_id>` (room ids: `[a-z0-9][a-z0-9_-]{0,31}`)
 
 `bad_join`, `room_full`, `not_joined`, `bad_note`, `note_flood`, `glyph_limit`,
 `bad_glyph`, `bad_stage`, `malformed`, `honesty` (GL-HONEST-06), `symbol`, `motif`,
-`unavailable`, `too_large`, `unknown_type`, `reset_denied`, `internal`.
+`unavailable`, `too_large`, `unknown_type`, `reset_denied`, `observer_readonly`,
+`internal`.
 
 ## HTTP
 
@@ -159,3 +161,34 @@ state.
   in `state.score`. The client lights Seat 6's trickster orb and shows a
   read-only `(auto)` row in the Circle Voices roster. A human taking Seat 6
   removes the autonomous rows on the very next broadcast.
+
+### M5.5 Hearth / stage mode (non-normative)
+
+`join` gains an optional boolean `observer`. An observer is a **zero-seat**
+connection: the server never calls `Room.join`, never allocates Seats `0..6`,
+and never changes `connected` counts, the trust matrix, dominance or the
+Autonomous Seat 6 occupancy. Its `welcome` carries `seat: null`,
+`seat_token: null` and `observer: true`, and the server ensures the room session
+exists so a TV can boot an empty room with the temple/ancestor snapshot. The
+production pump still skips rooms with no connected player, so the clock only
+advances once a player joins.
+
+Observers receive the shared `state`, `note`, `glyph` and `tablet` broadcasts,
+but every `draft` fan-out is addressed to player seats only; low-trust staged
+previews therefore stay private until the bar commits. `stage`, `note`, `glyph`
+and `reset` from an observer are refused with `reject` /
+`observer_readonly` without mutating session state. `state.stage_present` is
+transport metadata derived from whether at least one observer socket is
+registered; it flips `false -> true` / `true -> false` under the room lock and
+fans out a fresh `state` only on the real presence edge (two observers remain
+`true` when one disconnects).
+
+The client activates stage mode with `?mode=stage`, sends `observer: true`,
+never stores a `seat_token`, hides the tactile dock, expands the canvas radius
+for 16:9 displays and ignores `draft` frames as defence in depth. On player
+phones, a `stage_present` false -> true transition auto-selects **Controller
+Audio** (score loop, heartbeat, drones, chimes and *Wayeb'* shimmer suppressed;
+local stone-brush previews retained); a manual HUD choice overrides the
+handoff, and stage mode itself always starts in Full Ensemble with a two-state
+FULL/MUTED control. All of this is client presentation: `WIRE_VERSION` stays
+**1** and there are no new frame types.

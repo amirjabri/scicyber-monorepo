@@ -384,3 +384,52 @@ surplus settles at `0.3571` (= `0.10 / 0.28`). A biome seeded at `eco 0.20`,
     structural reclamation (shared score/roster helpers, one `byId` alias,
     minified protocol JSON, compacted CSS/body indentation, dead-helper removal);
     every M5/M5.3 static guard remains asserted.
+
+### M5.5 implementation notes (Hearth / stage mode)
+
+37. **Zero-seat observers.** `join.observer: true` is the only wire addition
+    (`WIRE_VERSION` stays **1**). The server registers observer sockets in a
+    separate `RoomHub.observers` collection under `room.lock`, never calls
+    `Room.join`, and returns `welcome` with `seat: null`, `seat_token: null`,
+    `observer: true`. Observers therefore cannot change `connected` counts,
+    seats `0..6`, the trust matrix, dominance or the autonomous Trickster. The
+    handshake calls `room.ensure_session()` first, so a TV that opens
+    `?room=night&mode=stage` before any phone sees the empty temple/ancestor
+    snapshot immediately; `_pump` still skips rooms with zero connected players.
+38. **Draft privacy and read-only guard.** `state`, `note`, `glyph` and `tablet`
+    broadcasts include observers, while every `draft` send is addressed through
+    `hub.socket_for(room_id, seat)` and remains player-only. `stage`, `note`,
+    `glyph` and `reset` from an observer receive `reject` /
+    `observer_readonly` with zero session mutation. Observer finalizers never
+    call `room.disconnect` or release a seat.
+39. **Hearth presence.** `state.stage_present` is copied from the hub under the
+    room lock before every state snapshot (join, pump, `/tick`, disconnect). It
+    is transport metadata, never part of RNG, scoring, archive payloads or replay
+    digests. The server broadcasts a fresh state only when the boolean crosses
+    `false <-> true`; with two observers, releasing one leaves `true` and emits
+    no redundant fan-out.
+40. **Wide-display stage math.** In `?mode=stage`, `resizeCanvas` hides the dock
+    from its clear zone (`dockTop = h - 24`) and raises the desktop radius clamp
+    to `max(118, min(0.36h, 0.20w))` while keeping the `1.32` halo factor. A
+    1920x1080 TV yields `R_h ~= 360.6` (was capped at 205); 1280x720 yields
+    `224`; 2560x1440 yields `496.9`, with the halo clearing the bottom edge by
+    18 px. The join badge shows `<origin>/?room=<room>` immediately on the
+    observer welcome and fades once two players are connected.
+41. **Controller Audio.** On a player phone, a `stage_present` false -> true
+    transition auto-selects Controller Audio when the player has not made a
+    manual audio choice: `scheduleTick` returns before score/heartbeat/shimmer/
+    ambient chimes, the valley drone gate closes, and non-local `playNote`,
+    `playInterlock`, `playRitual` and `fracture` are suppressed; local
+    stone-brush previews (`playLocal`) remain. A manual HUD cycle
+    Full -> Controller -> Muted sets an in-session override. Stage mode never
+    enters Controller mode, ignores persisted mute on boot, and exposes a
+    two-state FULL/MUTED control so a TV host cannot get trapped silent.
+42. **M5.5 byte budget.** The M5.5 feature work was paired with a measured
+    structural reclamation pass: safe CSS whitespace minification with exact
+    `touch-action: none;`, `user-select: none;` and `prefers-reduced-motion:
+    reduce` spacing preserved; stone-pad transforms moved from ten selectors to
+    two variable-driven rules; JS block/line comments, dead constants
+    (`STONE_LETTERS`, `GLYPH_META`), redundant `window.` prefixes and two levels
+    of JS indentation removed. The final file is **155,793 bytes**, leaving
+    **8,047 bytes** free under 160 KiB for the upcoming icaro DSP upgrade, and
+    every M5/M5.3/M5.4 static guard remains asserted.

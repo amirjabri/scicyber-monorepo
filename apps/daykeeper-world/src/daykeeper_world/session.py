@@ -200,6 +200,7 @@ class RoomSession:
         self.last_decision: SteeringDecision | None = None
         self.last_warnings: list[str] = []
         self.events: list[dict[str, Any]] = []
+        self.stage_present = False
         self.notes_this_window: dict[int, int] = {}
         self.staged_patterns: dict[int, tuple[tuple[int, int], ...]] = {}
         self.active_patterns: dict[int, tuple[tuple[int, int], ...]] = {}
@@ -1152,6 +1153,7 @@ class RoomSession:
             "t": "state",
             "v": 1,
             "room_id": self.room_id,
+            "stage_present": self.stage_present,
             "day": self.world.day_index,
             "beat": self.beat,
             "window": self.window,

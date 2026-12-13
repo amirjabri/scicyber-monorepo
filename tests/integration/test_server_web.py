@@ -156,3 +156,30 @@ def test_m4_routes_still_work(tmp_path: Path) -> None:
         health = client.get("/health").json()
         assert health["status"] == "ok" and health["protocol"] == 1
         assert client.get("/api/tablets").json() == {"count": 0, "tablets": []}
+
+
+def test_root_accepts_stage_mode_query(tmp_path: Path) -> None:
+    with TestClient(create_app(_config(tmp_path))) as client:
+        plain = client.get("/")
+        stage = client.get("/", params={"room": "night", "mode": "stage"})
+        assert plain.status_code == stage.status_code == 200
+        assert plain.text == stage.text
+        assert "stage_present" in plain.text
+
+
+def test_observer_welcome_and_live_state_stage_present(tmp_path: Path) -> None:
+    with TestClient(create_app(_config(tmp_path))) as client:
+        with client.websocket_connect("/ws/room/tv") as socket:
+            socket.send_json({"t": "join", "name": "Hearth", "observer": True})
+            welcome = socket.receive_json()
+            assert welcome["seat"] is None
+            assert welcome["seat_token"] is None
+            assert welcome["observer"] is True
+            state = _until(socket, "state")
+            assert state["stage_present"] is True
+            assert all(not seat["connected"] for seat in state["seats"])
+            response = client.post("/api/rooms/tv/tick", params={"beats": 16})
+            assert response.status_code == 200
+            days = response.json()["days"]
+            assert len(days) == 1 and days[0]["stage_present"] is True
+        assert client.app.state.hub.stage_present("tv") is False

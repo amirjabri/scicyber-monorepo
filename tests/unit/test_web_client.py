@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
+import subprocess
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -517,3 +519,161 @@ def test_protocol_md_documents_memes_and_ancestor() -> None:
     assert "memes" in markdown
     assert "ancestor" in markdown
     assert "WIRE_VERSION` stays **1**" in markdown
+
+
+def test_m55_stage_mode_contract() -> None:
+    text = _text()
+    protocol = _protocol()
+    assert "mode=stage" in text
+    assert "stage-mode" in text
+    assert "stage_present" in protocol["state_paths"]  # type: ignore[operator]
+    assert "observer_readonly" in protocol["error_codes"]  # type: ignore[operator]
+    assert "join.observer = true" in text
+    assert 'id="stageBadge"' in text
+    assert "stage-badge" in text
+    assert ".stage-mode .bottom-dock" in text
+    assert "pointer-events: none" in text
+    assert "<input" not in text.lower()
+    start = text.index("  onDraft(frame) {")
+    end = text.index("  onState(frame) {", start)
+    assert "if (STAGE) return;" in text[start:end]
+    assert "body.stage-mode #btnMute" not in text
+    assert 'this.muted = !STAGE && storageGet(localStorage, "daykeeper.muted") === "1";' in text
+    start = text.index("  cycleAudio() {")
+    end = text.index("  audioMode() {", start)
+    assert "if (STAGE)" in text[start:end]
+
+
+def test_m55_controller_audio_gates() -> None:
+    text = _text()
+    for marker in (
+        "setController",
+        "this.controller",
+        "audioOverride",
+        "cycleAudio",
+        "stage_present",
+        "audioTag",
+        "CTRL",
+        "MUTED",
+        "setGate",
+    ):
+        assert marker in text, marker
+
+    start = text.index("  scheduleTick() {")
+    end = text.index("  playHeartbeat(", start)
+    assert "if (this.controller) return;" in text[start:end]
+
+    start = text.index("  playNote(stone, seat, biome, role, isLocal, when = null) {")
+    end = text.index("  spark(", start)
+    body = text[start:end]
+    assert "if (!isLocal && this.controller) return;" in body
+
+    start = text.index("  playInterlock(")
+    end = text.index("  gdd(", start)
+    assert "if (this.controller) return;" in text[start:end]
+
+    start = text.index("  playRitual(type) {")
+    end = text.index("  playGlyph(", start)
+    assert "this.controller" in text[start:end]
+
+    start = text.index("  fracture() {")
+    end = text.index("  noise(", start)
+    assert "if (this.controller) return;" in text[start:end]
+
+    assert (
+        "playLocal(stone) { this.playNote(stone, this.mySeat, this.myBiome, this.myRole, true); }"
+        in text
+    )
+    assert "this.drone.setGate(!this.controller);" in text
+    assert "mixBus" not in text
+
+
+def test_m55_index_size_headroom() -> None:
+    size = len(_text().encode("utf-8"))
+    assert 8 * 1024 < size <= 159_500, size
+
+
+def _scan_javascript(source: str) -> list[str]:
+    """Balance brackets outside strings, templates, comments and regex literals."""
+    stack: list[str] = []
+    pairs = {")": "(", "]": "[", "}": "{"}
+    errors: list[str] = []
+    prev = ""
+    index = 0
+    while index < len(source):
+        char = source[index]
+        nxt = source[index + 1] if index + 1 < len(source) else ""
+        if char in "\"'`":
+            quote = char
+            index += 1
+            while index < len(source):
+                current = source[index]
+                if current == "\\":
+                    index += 2
+                    continue
+                if current == quote:
+                    index += 1
+                    break
+                index += 1
+            prev = "str"
+            continue
+        if char == "/" and nxt == "/":
+            newline = source.find("\n", index)
+            index = len(source) if newline < 0 else newline + 1
+            continue
+        if char == "/" and nxt == "*":
+            close = source.find("*/", index + 2)
+            index = len(source) if close < 0 else close + 2
+            continue
+        if char == "/" and (prev == "" or prev in "=([{!,:;?&|+-*%<>~^"):
+            index += 1
+            in_class = False
+            while index < len(source):
+                current = source[index]
+                if current == "\\":
+                    index += 2
+                    continue
+                if current == "[":
+                    in_class = True
+                elif current == "]":
+                    in_class = False
+                elif current == "/" and not in_class:
+                    index += 1
+                    break
+                elif current == "\n":
+                    errors.append("unterminated regex literal")
+                    break
+                index += 1
+            while index < len(source) and source[index].isalpha():
+                index += 1
+            prev = "regex"
+            continue
+        if char in "([{":
+            stack.append(char)
+        elif char in ")]}":
+            if not stack or stack[-1] != pairs[char]:
+                errors.append(f"unbalanced {char} at {index}")
+            else:
+                stack.pop()
+        if not char.isspace():
+            prev = char
+        index += 1
+    if stack:
+        errors.append(f"unclosed delimiters: {''.join(stack)}")
+    return errors
+
+
+def test_m55_main_script_parses_cleanly(tmp_path: Path) -> None:
+    audit = _Audit()
+    audit.feed(_text())
+    script = audit.script_texts[1]
+    assert _scan_javascript(script) == []
+    node = shutil.which("node")
+    if node is None:
+        return
+    path = tmp_path / "client.js"
+    path.write_text(script, encoding="utf-8")
+    proc = subprocess.run(
+        [node, "--check", str(path)], capture_output=True, text=True, check=False
+    )
+    assert proc.returncode == 0, proc.stderr
