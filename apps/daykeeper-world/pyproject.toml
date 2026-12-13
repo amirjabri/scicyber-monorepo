@@ -7,7 +7,7 @@ name = "daykeeper-world"
 version = "0.2.0"
 description = "Tier 3: multiplayer rooms, zero-text client, Monte Carlo balance runners"
 requires-python = ">=3.11"
-dependencies = ["glyphlang", "scicyber", "shamanic-engine", "fastapi>=0.110", "uvicorn>=0.27"]
+dependencies = ["glyphlang", "scicyber", "shamanic-engine", "fastapi>=0.110", "uvicorn>=0.27", "websockets>=12"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0", "ruff>=0.6", "mypy>=1.10", "types-PyYAML>=6.0", "httpx2>=2.17"]

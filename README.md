@@ -73,11 +73,13 @@ For a remote friends' night, expose the hub with a tunnel such as
 `wss://` automatically. Do not expose the bare LAN server publicly: the M5 hub
 intentionally has no accounts or TLS.
 
-`make check` covers **446 tests** (M4's 403 plus the M5/M5.1/M5.2 static
+`make check` covers **447 tests** (M4's 403 plus the M5/M5.1/M5.2 static
 client audit, asset-loader, static-route, live-room fan-out and reconnect
 guards). The server serializes join/leave/reconnect fan-out and protects a
 reconnected seat from its old socket finalizer. The make targets use the
-module-level ASGI app (`daykeeper_world.server:app`).
+module-level ASGI app (`daykeeper_world.server:app`). The package declares
+`websockets>=12`: base Uvicorn serves HTTP without it but rejects live
+WebSocket upgrades, which TestClient does not exercise.
 
 ## Warning: two packages are called `glyphlang`
 

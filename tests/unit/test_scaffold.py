@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import subprocess
 import sys
+from pathlib import Path
 
 THIRD_PARTY = ("pydantic", "numpy", "yaml", "fastapi", "uvicorn", "torch")
 
@@ -56,3 +57,20 @@ def test_tier1_does_not_pull_tier2_or_tier3() -> None:
 def test_tier2_does_not_pull_tier3() -> None:
     out = _fresh("import shamanic_engine, sys; print('daykeeper_world' in sys.modules)")
     assert out == "False", out
+
+
+def test_daykeeper_declares_a_live_websocket_backend() -> None:
+    pyproject = (
+        Path(__file__).resolve().parents[2]
+        / "apps"
+        / "daykeeper-world"
+        / "pyproject.toml"
+    ).read_text(encoding="utf-8")
+    assert "websockets>=12" in pyproject
+    assert (
+        _fresh(
+            "import importlib.util as u; "
+            "print(bool(u.find_spec('websockets')))"
+        )
+        == "True"
+    )
