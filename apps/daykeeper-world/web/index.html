@@ -51,7 +51,7 @@ html, body {
   justify-content: space-between;
   overflow: hidden;
 }
-#stage { position: absolute; inset: 0; width: 100%; height: 100%; display: block; z-index: 1; pointer-events: none; touch-action: none; }
+#stage { position: absolute; inset: 0; width: 100%; height: 100%; display: block; z-index: 1; pointer-events: auto; touch-action: none; }
 [hidden] { display: none !important; }
 button { font: inherit; color: inherit; }
 button:focus-visible { outline: 2px solid var(--brine); outline-offset: 3px; }
@@ -86,6 +86,11 @@ button:focus-visible { outline: 2px solid var(--brine); outline-offset: 3px; }
 .stone-pad[data-idx="2"] { transform: translateY(0px) rotate(0deg); }
 .stone-pad[data-idx="3"] { transform: translateY(3px) rotate(3deg); }
 .stone-pad[data-idx="4"] { transform: translateY(10px) rotate(6deg); }
+.stone-pad.selected { border-color: var(--stone-glow, #dca542); box-shadow: 0 0 18px color-mix(in srgb, var(--stone-glow, #dca542) 45%, transparent), inset 0 0 10px color-mix(in srgb, var(--stone-glow, #dca542) 24%, transparent); color: #fff6e5; }
+.glyph-btn.armed { border-color: var(--glyph-color); opacity: 1; box-shadow: 0 0 22px var(--glyph-color), inset 0 0 12px color-mix(in srgb, var(--glyph-color) 35%, transparent); }
+.clear-bar { width: 38px; height: 38px; border-radius: 50%; border: 1px solid rgba(255,255,255,.14); background: rgba(15,20,30,.72); color: #8b95a5; display: flex; align-items: center; justify-content: center; cursor: pointer; transition: all .2s ease; }
+.clear-bar:hover { color: #e6ecf5; border-color: rgba(255,255,255,.32); }
+.clear-bar svg { width: 17px; height: 17px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .stone-pad.pressed { border-color: var(--stone-glow, #dca542); box-shadow: 0 2px 10px rgba(0,0,0,.7), 0 0 22px color-mix(in srgb, var(--stone-glow, #dca542) 60%, transparent), inset 0 0 14px color-mix(in srgb, var(--stone-glow, #dca542) 32%, transparent); color: #fff6e5; }
 .stone-pad[data-idx="0"].pressed { transform: translateY(13px) rotate(-6deg) scale(.96); }
 .stone-pad[data-idx="1"].pressed { transform: translateY(6px) rotate(-3deg) scale(.96); }
@@ -207,6 +212,9 @@ button:focus-visible { outline: 2px solid var(--brine); outline-offset: 3px; }
       <button class="glyph-btn locked" type="button" data-intent="propose_covenant" style="--glyph-color:#7b88ff;" aria-label="Propose covenant">
         <svg viewBox="0 0 24 24"><circle cx="9.5" cy="12" r="5"></circle><circle cx="14.5" cy="12" r="5"></circle></svg>
       </button>
+      <button id="clearBar" class="clear-bar" type="button" aria-label="Clear the 16-step bar">
+        <svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13M10 11v5M14 11v5"></path></svg>
+      </button>
     </div>
     <div class="stone-arc" id="stoneArc">
       <button class="stone-pad" type="button" data-idx="0" data-key="a" aria-label="Stone A"><svg class="stone-rune" viewBox="0 0 24 24"><path d="M12 4L5 19h14L12 4z"></path><line x1="12" y1="10" x2="12" y2="19"></line></svg><span class="stone-key">A</span></button>
@@ -296,9 +304,9 @@ button:focus-visible { outline: 2px solid var(--brine); outline-offset: 3px; }
 <script type="application/json" id="protocol">
 {
   "wire_version": 1,
-  "client_frames": ["join", "note", "glyph", "leave", "ping", "reset"],
-  "server_frames": ["welcome", "state", "note", "glyph", "reject", "tablet", "error", "bye", "pong"],
-  "error_codes": ["bad_join", "room_full", "not_joined", "bad_note", "note_flood", "glyph_limit", "bad_glyph", "malformed", "honesty", "symbol", "motif", "unavailable", "too_large", "unknown_type", "reset_denied", "internal"],
+  "client_frames": ["join", "note", "glyph", "stage", "leave", "ping", "reset"],
+  "server_frames": ["welcome", "state", "note", "glyph", "draft", "reject", "tablet", "error", "bye", "pong"],
+  "error_codes": ["bad_join", "room_full", "not_joined", "bad_note", "bad_stage", "note_flood", "glyph_limit", "bad_glyph", "malformed", "honesty", "symbol", "motif", "unavailable", "too_large", "unknown_type", "reset_denied", "internal"],
   "intents": ["offer_feast", "warn_drought", "call_mirror", "request_bridge", "propose_covenant", "gift_tablet"],
   "fold_thresholds": [0.40, 0.70, 0.85],
   "pentatonic_midi": [62, 64, 67, 69, 71],
@@ -320,7 +328,7 @@ button:focus-visible { outline: 2px solid var(--brine); outline-offset: 3px; }
     "v", "room_id", "day", "beat", "window", "wayeb", "tzolkin", "trecena.days",
     "biomes[].name", "biomes[].eco", "biomes[].surplus", "biomes[].famine",
     "seats[].seat", "seats[].name", "seats[].biome", "seats[].role",
-    "seats[].connected", "seats[].notes", "seats[].legal",
+    "seats[].connected", "seats[].notes", "seats[].legal", "score",
     "trust.circle.mean", "trust.circle.lam2", "trust.circle.weakest", "trust.circle.edges",
     "trust.world.mean", "trust.world.lam2", "trust.world.weakest", "trust.world.schism",
     "alpha.regime", "alpha.alpha",
@@ -355,6 +363,7 @@ const SEAT_ROLES = ["valley", "valley", "valley", "valley", "valley", "valley", 
 const SEAT_ANGLES = [0.92 * Math.PI, -0.66 * Math.PI, 0.02 * Math.PI, 0.66 * Math.PI, -0.34 * Math.PI, 0.32 * Math.PI, 0.50 * Math.PI];
 const STONE_CODES = ["KeyA", "KeyS", "KeyD", "KeyF", "KeyG"];
 const STONE_LETTERS = ["A", "S", "D", "F", "G"];
+const STONE_RGB = [[226,112,74],[220,165,66],[84,214,212],[168,117,255],[123,136,255]];
 const GLYPH_META = {
   offer_feast: { color: "#dca542" },
   warn_drought: { color: "#e86042" },
@@ -508,6 +517,15 @@ function normaliseState(frame) {
   const legacy = archive.legacy && typeof archive.legacy === "object" ? archive.legacy : {};
   const live = source.live && typeof source.live === "object" ? source.live : {};
   const damping = circle.damping && typeof circle.damping === "object" ? circle.damping : null;
+  const score = Array.isArray(source.score)
+    ? source.score
+        .filter((item) => Array.isArray(item) && item.length === 3)
+        .map((item) => [
+          clamp(Math.round(num(item[0], 0)), 0, 6),
+          clamp(Math.round(num(item[1], 0)), 0, 15),
+          clamp(Math.round(num(item[2], 0)), 0, 4),
+        ])
+    : [];
   return {
     ...source,
     v: num(source.v, PROTOCOL.wire_version),
@@ -522,7 +540,7 @@ function normaliseState(frame) {
       days: clamp(Math.round(num(trecena.days, 0)), 0, 13),
       gate: trecena.gate == null ? null : String(trecena.gate),
     },
-    seats, biomes, warnings, events,
+    seats, biomes, warnings, events, score,
     trust: {
       circle: {
         mean: num(circleTrust.mean, 0), lam2: num(circleTrust.lam2, 0),
@@ -555,6 +573,34 @@ function normaliseState(frame) {
     },
     solo: !!source.solo,
   };
+}
+
+function normaliseDraft(frame) {
+  if (!frame || typeof frame !== "object") return null;
+  const seat = Math.round(num(frame.seat, -1));
+  if (seat < 0 || seat > 6) return null;
+  const visibility = ["full", "rhythm", "hidden"].includes(frame.visibility) ? frame.visibility : "hidden";
+  const steps = [];
+  if (Array.isArray(frame.steps) && visibility !== "hidden") {
+    for (const item of frame.steps) {
+      if (!Array.isArray(item) || item.length !== 2) continue;
+      const phase = Math.round(num(item[0], -1));
+      if (phase < 0 || phase > 15) continue;
+      const stone = item[1] == null ? null : Math.round(num(item[1], -1));
+      if (stone !== null && (stone < 0 || stone > 4)) continue;
+      steps.push([phase, stone]);
+    }
+  }
+  return {
+    seat, window: Math.round(num(frame.window, 0)), visibility, steps,
+    glyph: typeof frame.glyph === "string" && frame.glyph ? frame.glyph : null,
+  };
+}
+
+function sameSteps(left, right) {
+  const a = Array.from(left || []).map((item) => `${item[0]}:${item[1]}`).sort();
+  const b = Array.from(right || []).map((item) => `${item[0]}:${item[1]}`).sort();
+  return a.length === b.length && a.every((value, index) => value === b[index]);
 }
 
 class BeatSync {
@@ -754,6 +800,7 @@ class SoloPracticeTransport extends MeshTransport {
     this.mode = "solo"; this.seat = 0; this.biome = "river_clay"; this.role = "valley";
     this.name = "Solo"; this.timer = null; this.window = 0; this.beatIndex = 0;
     this.notes = 0; this.stones = [0, 0, 0, 0, 0]; this.bloom = 0; this.roomId = "";
+    this.stageMode = false; this.staged = new Map(); this.active = new Map(); this.stagedGlyph = null;
   }
   connect(options = {}) {
     this.name = options.name || "Solo";
@@ -761,6 +808,7 @@ class SoloPracticeTransport extends MeshTransport {
     this.biome = options.biome || seatBiome(this.seat);
     this.role = options.role || seatRole(this.seat);
     this.beatIndex = 0; this.window = 0; this.notes = 0; this.stones = [0, 0, 0, 0, 0]; this.bloom = 0;
+    this.stageMode = false; this.staged.clear(); this.active.clear(); this.stagedGlyph = null;
     this.emit("frame", {
       t: "welcome", v: PROTOCOL.wire_version, room_id: "", seat: this.seat, seat_token: null,
       name: this.name, biome: this.biome, role: this.role, reconnected: false, solo: true,
@@ -773,7 +821,14 @@ class SoloPracticeTransport extends MeshTransport {
   tick() {
     this.beatIndex = (this.beatIndex + 1) % 16;
     if (this.beatIndex === 0) {
-      this.window += 1; this.notes = 0; this.stones = [0, 0, 0, 0, 0];
+      if (this.stageMode) {
+        this.active = new Map(this.staged);
+        this.stones = [0, 0, 0, 0, 0];
+        for (const stone of this.active.values()) this.stones[stone] += 1;
+      }
+      this.notes = this.active.size;
+      this.window += 1;
+      this.bloom = clamp(lerp(this.bloom, this.practiceScore(), 0.3), 0, 1);
       this.pushState();
     }
   }
@@ -782,8 +837,11 @@ class SoloPracticeTransport extends MeshTransport {
       seat: index, name: index === this.seat ? this.name : "",
       biome: index === this.seat ? this.biome : seatBiome(index),
       role: index === this.seat ? this.role : seatRole(index),
-      connected: index === this.seat, notes: index === this.seat ? this.notes : 0, legal: [],
+      connected: index === this.seat, notes: index === this.seat ? this.active.size : 0, legal: [],
     }));
+    const score = Array.from(this.active.entries())
+      .sort((left, right) => left[0] - right[0])
+      .map(([phase, stone]) => [this.seat, phase, stone]);
     this.emit("frame", {
       t: "state", v: PROTOCOL.wire_version, room_id: "", day: 0, beat: this.beatIndex, window: this.window,
       wayeb: false, tzolkin: "1 Imix", trecena: { start_day: null, days: 0, gate: null },
@@ -791,18 +849,34 @@ class SoloPracticeTransport extends MeshTransport {
       trust: { circle: { mean: 0, lam2: 0, weakest: null, edges: [] }, world: { mean: 0, lam2: 0, weakest: null, schism: 0 } },
       alpha: null,
       circle: { bloom: this.bloom, novelty: this.bloom, velocity: 0, d_eff: 1, phase_coherence: 0, turn_taking_balance: 0, dominance: 0, dominant_seat: null, motif_entropy: 0, interlocks: 0, fracture: false, habit: false, damping: null },
-      live: { notes: this.notes, interlocks: 0, fracture: false }, warnings: [], events: [],
+      live: { notes: this.active.size, interlocks: 0, fracture: false }, warnings: [], events: [], score,
       archive: { tablets: 0, latest: null, legacy: { preserved_skills: [] } }, solo: true,
     });
   }
   send(frame) {
-    if (!frame || frame.t !== "note") return false;
+    if (!frame) return false;
+    if (frame.t === "stage") {
+      const raw = Array.isArray(frame.steps) ? frame.steps : [];
+      if (raw.length > PROTOCOL.note_cap) return false;
+      const staged = new Map();
+      for (const item of raw) {
+        if (!Array.isArray(item) || item.length !== 2) return false;
+        const phase = Math.round(num(item[0], -1));
+        const stone = Math.round(num(item[1], -1));
+        if (phase < 0 || phase > 15 || stone < 0 || stone > 4 || staged.has(phase)) return false;
+        staged.set(phase, stone);
+      }
+      this.stageMode = true; this.staged = staged;
+      this.stagedGlyph = typeof frame.glyph === "string" ? frame.glyph : null;
+      return true;
+    }
+    if (frame.t !== "note" || this.stageMode) return false;
     const stone = clamp(Math.round(num(frame.stone, 0)), 0, 4);
-    this.notes += 1; this.stones[stone] += 1; this.bloom = clamp(lerp(this.bloom, this.score(), 0.3), 0, 1);
+    this.notes += 1; this.stones[stone] += 1; this.bloom = clamp(lerp(this.bloom, this.practiceScore(), 0.3), 0, 1);
     this.emit("frame", { t: "note", seat: this.seat, stone, beat_phase: this.beatIndex, window: this.window, snapped: false });
     return true;
   }
-  score() {
+  practiceScore() {
     const total = this.stones.reduce((sum, value) => sum + value, 0);
     if (total === 0) return 0;
     let entropy = 0;
@@ -1030,6 +1104,8 @@ class SynthEngine {
     this.regime = "metastable"; this.wayeb = false; this.ready = false; this.beatSync = null;
     this.scheduler = null; this.lastBeat = -1; this.euclidA = euclid(5, 8); this.euclidB = euclid(7, 12);
     this.visible = true;
+    this.score = new Map(); this.scoreWindow = null; this.scoreOrigin = 0; this.stepSec = 0.5;
+    this.scheduledScore = new Set();
   }
   async unlock() {
     if (this.ctx) {
@@ -1144,15 +1220,72 @@ class SynthEngine {
     return this.heartbeatEnabled;
   }
   toggleHeartbeat() { return this.setHeartbeat(!this.heartbeatEnabled); }
+  setScore(state) {
+    const source = state && Array.isArray(state.score) ? state.score : [];
+    const grouped = new Map();
+    for (const item of source) {
+      if (!Array.isArray(item) || item.length !== 3) continue;
+      const seat = Math.round(num(item[0], -1));
+      const phase = Math.round(num(item[1], -1));
+      const stone = Math.round(num(item[2], -1));
+      if (seat < 0 || seat > 6 || phase < 0 || phase > 15 || stone < 0 || stone > 4) continue;
+      if (!grouped.has(seat)) grouped.set(seat, []);
+      grouped.get(seat).push([phase, stone]);
+    }
+    this.score = grouped;
+    const window = Math.round(num(state && state.window, 0));
+    const beat = ((Math.round(num(state && state.beat, 0)) % 16) + 16) % 16;
+    this.stepSec = this.beatSync ? this.beatSync.interval / 1000 : 0.5;
+    if (!this.ctx) { this.scoreWindow = null; return; }
+    const now = this.ctx.currentTime;
+    if (this.scoreWindow === null) {
+      this.scoreOrigin = now + 0.08 - beat * this.stepSec;
+      this.scoreWindow = window;
+      this.scheduledScore.clear();
+    } else if (window !== this.scoreWindow) {
+      const expected = this.scoreOrigin + (window - this.scoreWindow) * 16 * this.stepSec;
+      if (Math.abs(now - (expected - beat * this.stepSec)) > 0.25) {
+        this.scoreOrigin = now + 0.08 - beat * this.stepSec;
+      } else {
+        this.scoreOrigin = expected;
+      }
+      this.scoreWindow = window;
+      this.scheduledScore.clear();
+    }
+  }
+  scheduleScore(now) {
+    if (!this.ctx || !this.score.size) return;
+    const step = this.stepSec || 0.5;
+    const base = Math.floor((now - this.scoreOrigin) / (16 * step));
+    for (const [seat, steps] of this.score) {
+      for (const [phase, stone] of steps) {
+        for (let cycle = base; cycle <= base + 1; cycle++) {
+          const barStart = this.scoreOrigin + cycle * 16 * step;
+          const when = barStart + phase * step;
+          if (when < now + 0.005 || when > now + 0.12) continue;
+          const key = `${barStart.toFixed(4)}:${seat}:${phase}`;
+          if (this.scheduledScore.has(key)) continue;
+          this.scheduledScore.add(key);
+          this.playScheduled(stone, seat, when);
+        }
+      }
+    }
+    if (this.scheduledScore.size > 512) this.scheduledScore.clear();
+  }
+  playScheduled(stone, seat, when) {
+    const info = this.seatInfo(seat);
+    this.playNote(stone, seat, info.biome, info.role, seat === this.mySeat, when);
+  }
   startScheduler() { if (this.scheduler !== null) return; this.scheduler = setInterval(() => this.scheduleTick(), 25); }
   scheduleTick() {
     if (!this.ready || !this.visible || !this.beatSync) return;
     if (!this.ctx || this.ctx.state !== "running") return;
+    this.scheduleScore(this.ctx.currentTime);
     const beat = Math.floor(this.beatSync.phase(performance.now()));
     if (beat === this.lastBeat) return;
     this.lastBeat = beat;
     if (this.heartbeatEnabled) this.playHeartbeat(this.wayeb);
-    if (this.habit || this.fracture || this.tier < 2) return;
+    if (this.score.size || this.habit || this.fracture || this.tier < 2) return;
     this.chime(((beat % 16) + 16) % 16);
     if (this.tier >= 3) this.euclidChime(((beat % 16) + 16) % 16);
   }
@@ -1195,7 +1328,7 @@ class SynthEngine {
     for (const osc of voice.oscillators || []) { try { osc.stop(now + 0.04); } catch (_) { /* gone */ } }
     window.setTimeout(() => this.disposeVoice(voice), 80);
   }
-  playNote(stone, seat, biome, role, isLocal) {
+  playNote(stone, seat, biome, role, isLocal, when = null) {
     if (!this.ready || !this.ctx || !this.master) return;
     if (this.ctx.state !== "running") return;
     const index = clamp(Math.round(num(stone, 0)), 0, 4);
@@ -1203,7 +1336,7 @@ class SynthEngine {
     const pitch = midiToHz(PROTOCOL.pentatonic_midi[index]);
     const base = pitch * Math.pow(2, recipe.octave || 0);
     const owner = Number.isInteger(seat) ? seat : 0;
-    const now = this.ctx.currentTime + 0.003;
+    const now = when == null ? this.ctx.currentTime + 0.003 : when;
     this.pruneVoices(now);
     while (this.voices.length >= this.maxVoices) this.killVoice(this.voices.shift());
     const level = (isLocal ? 0.95 : 0.62) * 0.24 * this.voiceGain(owner) * recipe.level;
@@ -1454,9 +1587,11 @@ class StageRenderer {
     this.dpr = 1; this.w = 1; this.h = 1; this.layout = null;
     this.state = null; this.selfSeat = null;
     this.beads = {}; this.ripples = []; this.travels = []; this.sparks = []; this.flares = [];
-    this.mandalaEnergy = new Float32Array(16); this.symmetryCurrent = 4; this.lattice = new Float32Array(256);
-    this.latticeKey = ""; this.seatPulse = new Array(7).fill(0);
+    this.mandalaEnergy = new Float32Array(16); this.seatPulse = new Array(7).fill(0);
     this.warnUntil = {}; this.fractureAt = 0; this.worldPulseAt = 0; this.lastSurplus = {};
+    this.score = new Map(); this.drafts = new Map(); this.staged = new Map();
+    this.activeStone = 0; this.armedGlyph = null; this.phi = 0; this.habitBreak = 0;
+    this.imprints = []; this.tabletGrid = null; this.tabletAt = 0; this.lastPatternWindow = null;
     this.resizeCanvas();
   }
   resizeCanvas() {
@@ -1473,18 +1608,19 @@ class StageRenderer {
     const dockTop = dock ? dock.getBoundingClientRect().top - rect.top : this.h - 175;
     const topBound = Math.min(this.h * 0.30, hudBottom + 12);
     const bottomBound = Math.min(this.h, Math.max(topBound + 160, dockTop - 14));
-    const availH = Math.max(160, bottomBound - topBound);
     const cx = this.w / 2;
-    const cy = topBound + availH * 0.5;
-    const widthCap = this.w * 0.41;
-    const heightCap = Math.max(52, availH * 0.5 - 34);
-    const R = Math.min(widthCap, heightCap, 245);
-    this.layout = { cx, cy, R, arcR: R * 0.98, seatR: R * 0.72, mandalaR: R * 0.47, topBound, bottomBound };
-    this.latticeKey = "";
+    const cy = topBound + (bottomBound - topBound) * 0.5;
+    const Rmax = Math.min(this.w / 2 - 24, (bottomBound - topBound) / 2 - 18);
+    const R_h = clamp(Math.min(Rmax / 1.32, 205), 118, 205);
+    this.layout = {
+      cx, cy, R_h, inner: R_h * 0.56, arcR: R_h * 1.22, seatR: R_h * 1.08,
+      haloR: R_h * 1.32, topBound, bottomBound, hudBottom, dockTop,
+    };
   }
   setState(state) {
     const previous = this.state;
     this.state = state;
+    this.setScore(state);
     if (previous && previous.biomes && state && state.biomes) {
       for (const metaKey of BIOME_KEYS) {
         const before = previous.biomes.find((item) => item && item.name === metaKey);
@@ -1516,6 +1652,46 @@ class StageRenderer {
     return { x: this.layout.cx + Math.cos(angle) * this.layout.seatR, y: this.layout.cy + Math.sin(angle) * this.layout.seatR, angle };
   }
   setSelf(seat) { this.selfSeat = Number.isInteger(seat) ? seat : null; }
+  setScore(state) {
+    const grouped = new Map();
+    const source = state && Array.isArray(state.score) ? state.score : [];
+    for (const item of source) {
+      if (!Array.isArray(item) || item.length !== 3) continue;
+      const seat = Math.round(num(item[0], -1));
+      const phase = Math.round(num(item[1], -1));
+      const stone = Math.round(num(item[2], -1));
+      if (seat < 0 || seat > 6 || phase < 0 || phase > 15 || stone < 0 || stone > 4) continue;
+      if (!grouped.has(seat)) grouped.set(seat, []);
+      grouped.get(seat).push([phase, stone]);
+    }
+    this.score = grouped;
+    const window = Math.round(num(state && state.window, 0));
+    if (this.lastPatternWindow !== null && window !== this.lastPatternWindow) {
+      this.imprints.push({ steps: source.map((item) => [item[0], item[1], item[2]]), at: performance.now() });
+      this.imprints = this.imprints.slice(-4);
+    }
+    this.lastPatternWindow = window;
+  }
+  setDrafts(drafts) { this.drafts = drafts instanceof Map ? drafts : new Map(); }
+  setStaged(staged) { this.staged = staged instanceof Map ? staged : new Map(); }
+  hitHorizon(clientX, clientY) {
+    if (!this.layout) return null;
+    const rect = this.canvas.getBoundingClientRect();
+    const x = clientX - rect.left;
+    const y = clientY - rect.top;
+    const dx = x - this.layout.cx;
+    const dy = y - this.layout.cy;
+    const r = Math.hypot(dx, dy);
+    if (r < this.layout.inner - 10 || r > this.layout.R_h + 10) return null;
+    const angle = (Math.atan2(dy, dx) + Math.PI / 2 + TAU) % TAU;
+    return Math.floor(angle / (TAU / 16)) % 16;
+  }
+  tablet(frame) {
+    if (!frame || !Array.isArray(frame.grid) || frame.grid.length !== 16) return;
+    if (!frame.grid.every((row) => Array.isArray(row) && row.length === 16)) return;
+    this.tabletGrid = frame.grid;
+    this.tabletAt = performance.now();
+  }
   pulseSeat(seat) { if (Number.isInteger(seat) && seat >= 0 && seat < 7) this.seatPulse[seat] = 1; }
   note(seat, stone, phase) {
     if (!Number.isInteger(seat)) return;
@@ -1583,7 +1759,8 @@ class StageRenderer {
     this.drawBackground(now);
     this.drawBiomes(now, dt);
     this.drawTrust(now);
-    this.drawMandala(now, dt);
+    this.drawFractal(now, dt);
+    this.drawHorizon(now, dt);
     this.drawSeats(now, dt);
     this.drawEffects(now, dt);
   }
@@ -1595,10 +1772,10 @@ function seatIndexFromName(name) {
 
 StageRenderer.prototype.drawBackground = function drawBackground(now) {
   const ctx = this.ctx;
-  const { cx, cy, R } = this.layout;
+  const { cx, cy, R_h, haloR } = this.layout;
   const state = this.state;
   if (state && state.wayeb) {
-    const grad = ctx.createRadialGradient(cx, cy, R * 0.1, cx, cy, R * 1.8);
+    const grad = ctx.createRadialGradient(cx, cy, R_h * 0.1, cx, cy, R_h * 1.8);
     grad.addColorStop(0, "rgba(79, 91, 213, 0.16)");
     grad.addColorStop(1, "rgba(9, 12, 18, 0)");
     ctx.fillStyle = grad;
@@ -1607,7 +1784,7 @@ StageRenderer.prototype.drawBackground = function drawBackground(now) {
   ctx.save();
   ctx.strokeStyle = "rgba(255, 255, 255, 0.045)";
   ctx.lineWidth = 1;
-  [R * 1.12, R * 0.90, R * 0.72, R * 0.48].forEach((radius) => {
+  [R_h * 1.12, R_h * 0.90, R_h * 0.72, R_h * 0.48].forEach((radius) => {
     ctx.beginPath();
     ctx.arc(cx, cy, radius, 0, TAU);
     ctx.stroke();
@@ -1616,7 +1793,7 @@ StageRenderer.prototype.drawBackground = function drawBackground(now) {
   const angle = (phase / 16) * TAU - Math.PI / 2;
   ctx.fillStyle = state && state.wayeb ? "rgba(123, 136, 255, 0.7)" : "rgba(84, 214, 212, 0.55)";
   ctx.beginPath();
-  ctx.arc(cx + Math.cos(angle) * R * 1.12, cy + Math.sin(angle) * R * 1.12, 3, 0, TAU);
+  ctx.arc(cx + Math.cos(angle) * haloR, cy + Math.sin(angle) * haloR, 3, 0, TAU);
   ctx.fill();
   ctx.restore();
 };
@@ -1725,142 +1902,192 @@ StageRenderer.prototype.drawTrust = function drawTrust(now) {
   }
 };
 
-StageRenderer.prototype.buildLattice = function buildLattice(fold, seed) {
-  const grid = this.lattice;
-  const filled = new Uint8Array(256);
-  for (let y = 0; y < 16; y++) {
-    for (let x = 0; x < 16; x++) {
-      if (filled[y * 16 + x]) continue;
-      const orbit = fold === 2
-        ? [[x, y], [15 - x, 15 - y], [x, 15 - y], [15 - x, y]]
-        : [[x, y], [15 - y, x], [15 - x, 15 - y], [y, 15 - x], [x, 15 - y], [15 - x, y], [y, x], [15 - y, 15 - x]];
-      const inBounds = orbit.filter(([ox, oy]) => ox >= 0 && ox < 16 && oy >= 0 && oy < 16);
-      let rep = orbit[0];
-      for (const candidate of orbit) {
-        if (candidate[1] < rep[1] || (candidate[1] === rep[1] && candidate[0] < rep[0])) rep = candidate;
-      }
-      const u = rep[0] - 7.5;
-      const v = rep[1] - 7.5;
-      const radius = Math.hypot(u, v) / (7.5 * Math.SQRT2);
-      const theta = Math.atan2(v, u);
-      const wedge = theta % (TAU / fold);
-      const spoke = 0.5 + 0.5 * Math.cos(fold * theta);
-      const wedgeProfile = 0.5 + 0.5 * Math.cos(wedge * fold);
-      const ring = 0.5 + 0.5 * Math.cos(radius * Math.PI * 3);
-      const noise = cellNoise(seed, rep[0], rep[1]);
-      const value = clamp(0.3 * ring + 0.28 * spoke + 0.12 * wedgeProfile + 0.14 * (1 - radius) + 0.16 * noise, 0, 1);
-      for (const [ox, oy] of inBounds) {
-        grid[oy * 16 + ox] = value;
-        filled[oy * 16 + ox] = 1;
-      }
-    }
-  }
-};
-
-StageRenderer.prototype.drawMandala = function drawMandala(now, dt) {
+StageRenderer.prototype.drawFractal = function drawFractal(now, dt) {
   const ctx = this.ctx;
   const state = this.state;
   if (!state) return;
+  const { cx, cy, R_h, topBound, bottomBound, haloR } = this.layout;
   const circle = state.circle || {};
   const bloom = clamp(num(circle.bloom, 0), 0, 1);
   const fold = foldFor(bloom);
-  const folds = fold;
-  const breath = 1 + Math.sin((this.beat ? this.beat.phase(now) : 0) / 16 * TAU) * 0.035;
-  const mandalaR = this.layout.mandalaR * breath;
+  const dEff = clamp(num(circle.d_eff, 1), 1, 4);
+  const D = clamp(Math.round(dEff), 1, 4);
+  const regime = state.alpha ? String(state.alpha.regime) : "metastable";
+  const alpha = clamp(num(state.alpha && state.alpha.alpha, 0.85), 0, 1.2);
   const wayeb = !!state.wayeb;
   const kiln = !!(state.trecena && state.trecena.gate === "ok");
-  const habit = !!circle.habit;
-  const glow = state.alpha ? clamp(num(state.alpha.alpha, 0.85), 0, 1.2) : 0.85;
-  const key = `${fold}|${num(state.window, 0)}|${state.room_id || "practice"}|${wayeb ? 1 : 0}|${this.dpr}`;
-  if (key !== this.latticeKey) {
-    this.latticeKey = key;
-    this.buildLattice(folds, stringSeed(`${state.room_id || "practice"}|${num(state.window, 0)}`));
-  }
-  const rotation = REDUCED || habit ? 0 : now * 0.00006;
+  let contrast = clamp(0.30 + 0.55 * (dEff - 1) / 3, 0.30, 0.90);
+  if (regime === "habit") contrast = Math.min(contrast, 0.52);
+  if (regime === "turbulence") contrast = Math.max(contrast, 0.68);
+  let amp = 0.03 + 0.10 * alpha;
+  if (regime === "habit") amp = 0.02;
+  if (regime === "turbulence") amp = 0.14;
+  const nowS = now * 0.001;
+  const released = this.habitBreak > 0 && now < this.habitBreak;
+  if (REDUCED) this.phi = 0.32;
+  else if (regime === "habit" && !released && num(circle.novelty, 0) < 0.45 && !circle.fracture) this.phi += dt * 0.0015;
+  else if (regime === "turbulence") this.phi += dt * (0.002 + 0.006 * Math.sin(nowS * 1.7));
+  else if (regime === "optimal") this.phi += dt * (0.020 * alpha + 0.004);
+  else if (wayeb) this.phi += dt * (0.014 * alpha + 0.002);
+  else this.phi += dt * (0.006 + 0.006 * alpha);
+  this.phi = ((this.phi % 1) + 1) % 1;
+  const rho = 0.68;
+  const R0 = R_h / rho;
+  const hue = wayeb ? [123, 136, 255] : (kiln ? GOLD : (regime === "turbulence" ? DANGER : [84, 214, 212]));
   ctx.save();
-  ctx.translate(this.layout.cx, this.layout.cy);
-  ctx.rotate(rotation);
-  const dim = habit ? 0.45 : 1;
-  const teal = wayeb ? [123, 136, 255] : (kiln ? GOLD : [84, 214, 212]);
-  for (let ring = 0; ring < 16; ring++) {
-    for (let spoke = 0; spoke < 16; spoke++) {
-      const value = this.lattice[ring * 16 + spoke];
-      if (value < 0.25) continue;
-      const radius = ((ring + 0.5) / 16) * mandalaR;
-      const angle = (spoke / 16) * TAU;
-      ctx.fillStyle = rgba(teal, (0.02 + value * 0.08) * dim * glow);
-      ctx.beginPath();
-      ctx.arc(Math.cos(angle) * radius, Math.sin(angle) * radius, 0.9, 0, TAU);
-      ctx.fill();
-    }
-  }
-  const rings = 5;
-  for (let rIdx = 1; rIdx <= rings; rIdx++) {
-    const rad = (mandalaR / rings) * rIdx;
-    const energy = this.mandalaEnergy[rIdx % 16];
-    ctx.strokeStyle = rgba(kiln ? GOLD : teal, (0.18 + bloom * 0.35 + energy * 0.35) * dim * glow);
-    ctx.lineWidth = 1 + energy * 1.4;
+  ctx.beginPath();
+  ctx.rect(0, topBound, this.w, bottomBound - topBound);
+  ctx.clip();
+  ctx.translate(cx, cy);
+  for (let k = 0; k <= D; k++) {
+    const r = R0 * Math.pow(rho, k + this.phi);
+    if (r < 10 || r > haloR * 1.6) continue;
+    const envelope = 0.25 + 0.75 * Math.sin(Math.PI * (k + this.phi) / (D + 1));
+    const alphaK = contrast * envelope;
+    if (alphaK <= 0.01) continue;
+    const shear = regime === "turbulence" ? 0.16 * Math.sin(nowS * 0.0021 + k * 0.7) : 0;
+    const rot = (REDUCED ? 0 : now * 0.00004) + k * Math.PI / fold + shear * k;
+    const sides = Math.max(3, fold * 2);
     ctx.beginPath();
-    for (let s = 0; s <= folds; s++) {
-      const angle = (s / folds) * TAU + (rIdx % 2 === 0 ? Math.PI / folds : 0);
-      const px = Math.cos(angle) * rad;
-      const py = Math.sin(angle) * rad;
+    for (let s = 0; s <= sides; s++) {
+      const theta = (s / sides) * TAU + rot;
+      const local = 1 + amp * Math.cos(fold * theta + k * this.phi * Math.PI + nowS * 0.3) * Math.cos(2 * theta - k * 1.7);
+      const rad = r * local;
+      const px = Math.cos(theta) * rad;
+      const py = Math.sin(theta) * rad;
       if (s === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
     }
     ctx.closePath();
+    ctx.strokeStyle = rgba(hue, alphaK);
+    ctx.lineWidth = Math.max(0.5, 1.5 - k * 0.18);
     ctx.stroke();
-  }
-  for (let s = 0; s < folds; s++) {
-    const angle = (s / folds) * TAU;
-    const energy = this.mandalaEnergy[s % 16];
-    ctx.strokeStyle = rgba(kiln ? GOLD : [220, 165, 66], (0.15 + energy * 0.45) * dim * glow);
-    ctx.lineWidth = 0.9;
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.lineTo(Math.cos(angle) * mandalaR, Math.sin(angle) * mandalaR);
-    ctx.stroke();
-    for (let rIdx = 1; rIdx <= rings; rIdx++) {
-      const rad = (mandalaR / rings) * rIdx;
-      ctx.fillStyle = (rIdx + s) % 2 === 0 ? rgba(teal, 0.55 * dim) : rgba(GOLD, 0.55 * dim);
-      ctx.beginPath();
-      ctx.arc(Math.cos(angle) * rad, Math.sin(angle) * rad, 1.8 + energy * 1.6, 0, TAU);
-      ctx.fill();
+    if (k === 0 || k === D) {
+      ctx.fillStyle = rgba(kiln ? GOLD : [230, 236, 245], alphaK * 0.6);
+      for (let s = 0; s < fold; s++) {
+        const theta = (s / fold) * TAU + rot;
+        ctx.beginPath();
+        ctx.arc(Math.cos(theta) * r, Math.sin(theta) * r, 1.6, 0, TAU);
+        ctx.fill();
+      }
     }
   }
-  ctx.beginPath();
-  ctx.arc(0, 0, mandalaR * 0.18, 0, TAU);
-  ctx.strokeStyle = rgba([230, 236, 245], 0.2 + 0.12 * glow);
-  ctx.lineWidth = 1.2;
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.arc(0, 0, mandalaR * 0.08, 0, TAU);
-  ctx.fillStyle = rgba(GOLD, 0.22 + 0.35 * bloom);
-  ctx.fill();
+  for (let i = this.imprints.length - 1; i >= 0; i--) {
+    const echo = this.imprints[i];
+    const u = clamp((now - echo.at) / 1800, 0, 1);
+    if (u >= 1) { this.imprints.splice(i, 1); continue; }
+    const r = R_h * (1.02 + 0.16 * u);
+    const fade = (1 - u) * (1 - u);
+    for (const step of echo.steps) {
+      const seat = step[0], phase = step[1], stone = step[2];
+      if (seat < 0 || seat > 6 || phase < 0 || phase > 15 || stone < 0 || stone > 4) continue;
+      const theta = -Math.PI / 2 + (phase / 16) * TAU;
+      ctx.strokeStyle = rgba(STONE_RGB[stone], fade * 0.8);
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(theta) * r, Math.sin(theta) * r);
+      ctx.lineTo(Math.cos(theta) * (r + 8), Math.sin(theta) * (r + 8));
+      ctx.stroke();
+    }
+  }
+  if (this.tabletGrid && now - this.tabletAt < 8000) {
+    const fade = 1 - (now - this.tabletAt) / 8000;
+    const side = R_h * 0.44;
+    const cell = side / 16;
+    ctx.save();
+    ctx.globalAlpha = clamp(fade, 0, 1);
+    ctx.translate(-side / 2, -side / 2);
+    for (let y = 0; y < 16; y++) {
+      for (let x = 0; x < 16; x++) {
+        const value = clamp(num(this.tabletGrid[y][x], 0), 0, 255) / 255;
+        ctx.fillStyle = rgba(rgbMix([9, 12, 18], GOLD, value), 0.35 + 0.65 * value);
+        ctx.fillRect(x * cell, y * cell, cell, cell);
+      }
+    }
+    ctx.restore();
+  }
   ctx.restore();
-  const trecena = state.trecena || {};
-  const days = clamp(Math.round(num(trecena.days, 0)), 0, 13);
-  this.drawHalo(now, days, trecena.gate === "ok", wayeb);
-  const phase = this.beat ? this.beat.phase(now) : 0;
-  const angle = -Math.PI / 2 + (phase / 16) * TAU;
-  const orbitR = mandalaR * 1.06;
-  ctx.save();
-  ctx.fillStyle = rgba(GOLD, 0.55 + 0.35 * Math.sin((phase / 16) * TAU));
-  ctx.beginPath();
-  ctx.arc(this.layout.cx + Math.cos(angle) * orbitR, this.layout.cy + Math.sin(angle) * orbitR, 3, 0, TAU);
-  ctx.fill();
-  ctx.strokeStyle = rgba(GOLD, 0.12);
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.arc(this.layout.cx, this.layout.cy, orbitR, angle - 0.55, angle);
-  ctx.stroke();
-  ctx.restore();
+  const days = clamp(Math.round(num(state.trecena && state.trecena.days, 0)), 0, 13);
+  this.drawHalo(now, days, !!(state.trecena && state.trecena.gate === "ok"), wayeb);
   if ((circle.fracture || now - this.fractureAt < 900) && !REDUCED) this.drawShards(now);
+};
+
+StageRenderer.prototype.drawHorizon = function drawHorizon(now, dt) {
+  const ctx = this.ctx;
+  const { cx, cy, R_h, inner } = this.layout;
+  const band = (R_h - inner) / 5;
+  ctx.save();
+  ctx.translate(cx, cy);
+  for (let stone = 0; stone < 5; stone++) {
+    const r0 = inner + stone * band;
+    const r1 = r0 + band;
+    for (let phase = 0; phase < 16; phase++) {
+      const a0 = -Math.PI / 2 + (phase / 16) * TAU + 0.008;
+      const a1 = -Math.PI / 2 + ((phase + 1) / 16) * TAU - 0.008;
+      ctx.strokeStyle = `rgba(230,236,245,${0.035 + stone * 0.005})`;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(0, 0, r1, a0, a1);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = rgba(MIST, 0.16 + stone * 0.015);
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(0, 0, r1, 0, TAU);
+    ctx.stroke();
+  }
+  for (let phase = 0; phase < 16; phase++) {
+    const angle = -Math.PI / 2 + (phase / 16) * TAU;
+    ctx.strokeStyle = "rgba(230,236,245,0.08)";
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(angle) * inner, Math.sin(angle) * inner);
+    ctx.lineTo(Math.cos(angle) * R_h, Math.sin(angle) * R_h);
+    ctx.stroke();
+  }
+  const strokeStep = (phase, stone, color, width, alpha) => {
+    const a0 = -Math.PI / 2 + (phase / 16) * TAU + 0.012;
+    const a1 = -Math.PI / 2 + ((phase + 1) / 16) * TAU - 0.012;
+    const radius = inner + (stone + 0.5) * band;
+    ctx.strokeStyle = rgba(color, alpha);
+    ctx.lineWidth = width;
+    ctx.beginPath();
+    ctx.arc(0, 0, radius, a0, a1);
+    ctx.stroke();
+  };
+  for (const [seat, steps] of this.score) {
+    const data = this.state && Array.isArray(this.state.seats) ? this.state.seats.find((item) => item && item.seat === seat) : null;
+    const role = data && data.role ? data.role : seatRole(seat);
+    const color = role === "trickster" ? TRICKSTER : biomeMeta(data && data.biome ? data.biome : seatBiome(seat)).rgb;
+    for (const [phase, stone] of steps) strokeStep(phase, stone, color, 4.2, 0.55);
+  }
+  for (const [phase, stone] of this.staged) strokeStep(phase, stone, STONE_RGB[stone], 2.4, 0.98);
+  for (const [seat, draft] of this.drafts) {
+    if (!draft || draft.visibility === "hidden") continue;
+    const data = this.state && Array.isArray(this.state.seats) ? this.state.seats.find((item) => item && item.seat === seat) : null;
+    const color = data && data.role === "trickster" ? TRICKSTER : biomeMeta(data && data.biome ? data.biome : seatBiome(seat)).rgb;
+    if (draft.visibility === "rhythm") {
+      for (const item of draft.steps) strokeStep(item[0], 0, color, 2.2, 0.30);
+    } else {
+      for (const item of draft.steps) if (item[1] != null) strokeStep(item[0], item[1], color, 5.2, 0.22);
+    }
+  }
+  ctx.restore();
+  const self = this.seatPoint(this.selfSeat);
+  const count = this.staged.size;
+  for (let i = 0; i < 8; i++) {
+    const angle = -Math.PI / 2 + (i / 8) * TAU;
+    ctx.fillStyle = i < count ? rgba(STONE_RGB[this.activeStone], 0.95) : "rgba(230,236,245,0.18)";
+    ctx.beginPath();
+    ctx.arc(self.x + Math.cos(angle) * 16, self.y + Math.sin(angle) * 16, 2, 0, TAU);
+    ctx.fill();
+  }
+  void now;
   void dt;
 };
+
 StageRenderer.prototype.drawHalo = function drawHalo(now, days, gate, wayeb) {
   const ctx = this.ctx;
-  const { cx, cy, mandalaR } = this.layout;
-  const radius = mandalaR * 1.22;
+  const { cx, cy, haloR } = this.layout;
+  const radius = haloR;
   const steps = 13;
   const gap = 0.035;
   const day = Math.max(0, Math.round(num(this.state && this.state.day, 0)));
@@ -1896,15 +2123,15 @@ StageRenderer.prototype.drawHalo = function drawHalo(now, days, gate, wayeb) {
 
 StageRenderer.prototype.drawShards = function drawShards(now) {
   const ctx = this.ctx;
-  const { cx, cy, mandalaR } = this.layout;
+  const { cx, cy, R_h } = this.layout;
   ctx.save();
   ctx.strokeStyle = rgba(DANGER, 0.5);
   ctx.lineWidth = 1;
   for (let index = 0; index < 7; index++) {
     const angle = (TAU * index) / 7 + Math.sin(now * 0.02) * 0.04;
     ctx.beginPath();
-    ctx.moveTo(cx + Math.cos(angle) * mandalaR * 0.34, cy + Math.sin(angle) * mandalaR * 0.34);
-    ctx.lineTo(cx + Math.cos(angle + 0.14) * mandalaR * 1.15, cy + Math.sin(angle + 0.14) * mandalaR * 1.15);
+    ctx.moveTo(cx + Math.cos(angle) * R_h * 0.34, cy + Math.sin(angle) * R_h * 0.34);
+    ctx.lineTo(cx + Math.cos(angle + 0.14) * R_h * 1.15, cy + Math.sin(angle + 0.14) * R_h * 1.15);
     ctx.stroke();
   }
   ctx.restore();
@@ -2095,7 +2322,7 @@ StageRenderer.prototype.drawEffects = function drawEffects(now, dt) {
     ctx.strokeStyle = rgba(GOLD, (1 - t) * 0.5);
     ctx.lineWidth = 2 * (1 - t) + 0.5;
     ctx.beginPath();
-    ctx.arc(this.layout.cx, this.layout.cy, this.layout.mandalaR * (1.1 + t * 0.5), 0, TAU);
+    ctx.arc(this.layout.cx, this.layout.cy, this.layout.R_h * (1.1 + t * 0.5), 0, TAU);
     ctx.stroke();
     ctx.restore();
   }
@@ -2142,18 +2369,22 @@ class Dock {
     this.app = app;
     this.pads = Array.from(document.querySelectorAll(".stone-pad"));
     this.glyphs = Array.from(document.querySelectorAll(".glyph-btn"));
+    this.clear = document.getElementById("clearBar");
     this.legal = [];
     this.busy = false;
     this.glow = "#dca542";
+    this.activeStone = 0;
+    this.armed = null;
   }
   bind() {
     this.pads.forEach((pad) => {
       pad.addEventListener("pointerdown", (event) => {
         event.preventDefault();
-        this.app.playStone(Number(pad.dataset.idx));
+        this.app.selectStone(Number(pad.dataset.idx));
       }, { passive: false });
       pad.addEventListener("contextmenu", (event) => event.preventDefault());
     });
+    if (this.clear) this.clear.addEventListener("pointerdown", (event) => { event.preventDefault(); this.app.clearBar(); }, { passive: false });
     this.glyphs.forEach((button) => {
       button.addEventListener("pointerdown", (event) => {
         event.preventDefault();
@@ -2165,6 +2396,14 @@ class Dock {
   setPlayerBiome(biome) {
     this.glow = biomeMeta(biome).color;
     this.pads.forEach((pad) => pad.style.setProperty("--stone-glow", this.glow));
+  }
+  setActiveStone(stone) {
+    this.activeStone = clamp(Math.round(num(stone, 0)), 0, 4);
+    this.pads.forEach((pad, index) => pad.classList.toggle("selected", index === this.activeStone));
+  }
+  setArmed(intent) {
+    this.armed = intent || null;
+    this.render();
   }
   setLegal(legal) {
     this.legal = Array.isArray(legal) ? legal : [];
@@ -2180,6 +2419,7 @@ class Dock {
       const available = this.legal.includes(intent) && !this.busy;
       button.classList.toggle("available", available);
       button.classList.toggle("locked", !available);
+      button.classList.toggle("armed", available && this.armed === intent);
     }
   }
   press(index) {
@@ -2223,7 +2463,7 @@ class InputController {
       return;
     }
     const index = STONE_CODES.indexOf(event.code);
-    if (index >= 0) { event.preventDefault(); this.app.playStone(index); return; }
+    if (index >= 0) { event.preventDefault(); this.app.selectStone(index); return; }
     if (event.code === "KeyI") { event.preventDefault(); this.app.toggleTelemetry(); }
     else if (event.code === "KeyM") { event.preventDefault(); this.app.toggleMute(); }
     else if (event.key === "Escape") { this.app.closeOverlay(); }
@@ -2392,7 +2632,10 @@ class TelemetryDrawer {
       main.append(name, meta);
       const notes = document.createElement("span");
       notes.className = "roster-notes";
-      const count = this.app.notesFor(seat.seat);
+      const peerDraft = this.app.drafts.get(seat.seat);
+      const count = seat.seat === this.app.mySeat
+        ? this.app.stagedSteps.size
+        : (peerDraft ? peerDraft.steps.length : this.app.notesFor(seat.seat));
       notes.textContent = `${count} note${count === 1 ? "" : "s"}`;
       row.append(dot, number, main, notes);
       return row;
@@ -2522,6 +2765,7 @@ class App {
     this.synth = new SynthEngine();
     this.synth.beatSync = this.beat;
     this.renderer = new StageRenderer(document.getElementById("stage"), this.beat);
+    this.canvas = document.getElementById("stage");
     this.hud = new Hud(this);
     this.dock = new Dock(this);
     this.telemetry = new TelemetryDrawer(this);
@@ -2534,6 +2778,8 @@ class App {
     this.state = null; this.entered = false; this.notesThisWindow = new Map();
     this.pendingGlyph = null; this.glyphLockWindow = null; this.localEchoes = []; this.recentNotes = [];
     this.lastEventKey = ""; this.firstState = true; this.frameHandle = null; this.lastFrame = 0; this.lastError = null;
+    this.activeStone = 0; this.stagedSteps = new Map(); this.armedGlyph = null; this.drafts = new Map();
+    this.stageTimer = null; this.stageDirty = false; this.stageRetry = 0; this.pointer = null;
   }
   start() {
     this.transport.on("frame", (frame) => this.applyFrame(frame));
@@ -2551,6 +2797,11 @@ class App {
     document.addEventListener("visibilitychange", () => this.onVisibility());
     window.addEventListener("pagehide", () => this.transport.suspend());
     window.addEventListener("pageshow", () => this.transport.wake());
+    this.canvas.addEventListener("pointerdown", (event) => this.onHorizonDown(event), { passive: false });
+    this.canvas.addEventListener("pointermove", (event) => this.onHorizonMove(event), { passive: false });
+    this.canvas.addEventListener("pointerup", (event) => this.onHorizonUp(event), { passive: false });
+    this.canvas.addEventListener("pointercancel", (event) => this.onHorizonUp(event), { passive: false });
+    this.dock.setActiveStone(this.activeStone);
     this.transport.start();
     this.renderer.resizeCanvas();
     this.startLoop();
@@ -2568,7 +2819,10 @@ class App {
     if (this.entered) return;
     this.entered = true;
     const ok = await this.synth.unlock();
-    if (this.state) this.safeAudio(() => this.synth.applyState(this.state));
+    if (this.state) {
+      this.safeAudio(() => this.synth.applyState(this.state));
+      this.safeAudio(() => this.synth.setScore(this.state));
+    }
     this.veil.dismiss(); this.wakeLock.request();
     this.hud.setMuted(this.synth.muted);
     this.telemetry.setHeartbeat(this.synth.heartbeatEnabled);
@@ -2591,31 +2845,75 @@ class App {
     if (sent) this.bumpNotes(this.mySeat, 1);
     else this.rollbackEcho(stone);
   }
+  selectStone(stone) {
+    if (!this.entered) return;
+    if (!Number.isInteger(stone) || stone < 0 || stone > 4) return;
+    this.activeStone = stone;
+    this.dock.setActiveStone(stone);
+    this.dock.press(stone);
+    this.renderer.activeStone = stone;
+    this.safeAudio(() => this.synth.playLocal(stone));
+  }
+  toggleStep(phase) {
+    if (!this.entered) return;
+    phase = Math.round(num(phase, -1));
+    if (phase < 0 || phase > 15) return;
+    const existing = this.stagedSteps.get(phase);
+    if (existing === this.activeStone) {
+      this.stagedSteps.delete(phase);
+    } else {
+      if (existing === undefined && this.stagedSteps.size >= PROTOCOL.note_cap) { this.synth.thud(); return; }
+      this.stagedSteps.set(phase, this.activeStone);
+    }
+    this.stageDirty = true;
+    this.renderer.setStaged(this.stagedSteps);
+    this.renderer.activeStone = this.activeStone;
+    this.safeAudio(() => this.synth.playLocal(this.activeStone));
+    if (this.state) this.telemetry.updateRoster(this.state);
+    this.scheduleStage();
+  }
+  clearBar() {
+    if (!this.entered) return;
+    this.stagedSteps.clear();
+    this.stageDirty = true;
+    this.renderer.setStaged(this.stagedSteps);
+    this.safeAudio(() => this.synth.thud());
+    if (this.state) this.telemetry.updateRoster(this.state);
+    this.scheduleStage();
+  }
+  scheduleStage() {
+    if (this.stageTimer !== null) clearTimeout(this.stageTimer);
+    this.stageTimer = setTimeout(() => { this.stageTimer = null; this.flushStage(); }, 120);
+  }
+  flushStage() {
+    if (!this.entered) return;
+    const steps = Array.from(this.stagedSteps.entries()).sort((left, right) => left[0] - right[0]);
+    const sent = this.transport.send({ t: "stage", steps, glyph: this.armedGlyph });
+    if (!sent) { this.synth.thud(); return; }
+    this.stageDirty = false;
+  }
+  syncStaged() {
+    const own = this.state && Array.isArray(this.state.score)
+      ? this.state.score.filter((item) => item[0] === this.mySeat).map((item) => [item[1], item[2]])
+      : [];
+    this.stagedSteps = new Map(own);
+    this.stageDirty = false;
+    this.renderer.setStaged(this.stagedSteps);
+  }
   tapGlyph(intent) {
     if (!this.entered) return;
-    if (this.pendingGlyph) return;
-    if (this.glyphLockWindow !== null && this.state && this.glyphLockWindow === this.state.window) return;
     if (!GLYPH_ORDER.includes(intent)) return;
     if (!this.legalGlyphs().includes(intent)) { this.synth.thud(); this.dock.reject(intent); return; }
-    const tones = this.buildMotif(intent);
-    const sent = this.transport.send({ t: "glyph", intent, tones });
-    if (!sent) { this.synth.thud(); return; }
-    this.pendingGlyph = intent;
-    this.glyphLockWindow = this.state ? this.state.window : null;
-    this.dock.setBusy(true); this.dock.fire(intent);
-    this.safeAudio(() => this.synth.playGlyph(intent, this.mySeat));
+    this.armedGlyph = this.armedGlyph === intent ? null : intent;
+    this.dock.setArmed(this.armedGlyph);
+    this.renderer.armedGlyph = this.armedGlyph;
+    this.stageDirty = true;
+    this.scheduleStage();
   }
   legalGlyphs() {
     if (!this.state || !Array.isArray(this.state.seats) || !Number.isInteger(this.mySeat)) return [];
     const me = this.state.seats.find((seat) => seat && seat.seat === this.mySeat);
     return me && Array.isArray(me.legal) ? me.legal : [];
-  }
-  buildMotif(intent) {
-    const base = Array.isArray(PROTOCOL.glyph_motifs[intent]) ? PROTOCOL.glyph_motifs[intent].slice() : [0, 2, 4, 1];
-    const tail = this.recentNotes.filter((item) => item.seat === this.mySeat).slice(-PROTOCOL.glyph_motif_tail_max).map((item) => item.stone);
-    const motif = base.concat(tail).slice(0, 8);
-    while (motif.length < 4) motif.push(0);
-    return motif;
   }
   notesFor(seat) { return Number.isInteger(seat) ? (this.notesThisWindow.get(seat) || 0) : 0; }
   bumpNotes(seat, delta) { if (Number.isInteger(seat)) this.notesThisWindow.set(seat, Math.max(0, this.notesFor(seat) + delta)); }
@@ -2638,22 +2936,56 @@ class App {
       if (this.localEchoes[index].stone === stone) { this.localEchoes.splice(index, 1); return; }
     }
   }
+  onHorizonDown(event) {
+    if (!this.entered || this.overlayOpen()) return;
+    const phase = this.renderer.hitHorizon(event.clientX, event.clientY);
+    if (phase === null) return;
+    event.preventDefault();
+    try { this.canvas.setPointerCapture(event.pointerId); } catch (_) { /* unsupported */ }
+    this.pointer = { id: event.pointerId, x: event.clientX, y: event.clientY, drag: false, visited: new Set([phase]) };
+    this.toggleStep(phase);
+  }
+  onHorizonMove(event) {
+    if (!this.pointer || event.pointerId !== this.pointer.id) return;
+    if (!this.pointer.drag && Math.hypot(event.clientX - this.pointer.x, event.clientY - this.pointer.y) < 6) return;
+    event.preventDefault();
+    this.pointer.drag = true;
+    const phase = this.renderer.hitHorizon(event.clientX, event.clientY);
+    if (phase === null || this.pointer.visited.has(phase)) return;
+    this.pointer.visited.add(phase);
+    this.toggleStep(phase);
+  }
+  onHorizonUp(event) {
+    if (!this.pointer || event.pointerId !== this.pointer.id) return;
+    event.preventDefault();
+    try { this.canvas.releasePointerCapture(event.pointerId); } catch (_) { /* unsupported */ }
+    this.pointer = null;
+    this.scheduleStage();
+  }
   applyFrame(frame) {
     if (!frame || typeof frame.t !== "string") return;
     try {
       if (frame.t === "welcome") this.onWelcome(frame);
       else if (frame.t === "state") this.onState(frame);
       else if (frame.t === "note") this.onNote(frame);
+      else if (frame.t === "draft") this.onDraft(frame);
       else if (frame.t === "glyph") this.onGlyph(frame);
       else if (frame.t === "reject") this.onReject(frame);
-      else if (frame.t === "tablet") { this.tablet.enqueue(frame); this.safeAudio(() => this.synth.gong()); }
+      else if (frame.t === "tablet") { this.renderer.tablet(frame); this.tablet.enqueue(frame); this.safeAudio(() => this.synth.gong()); }
       else if (frame.t === "error" || frame.t === "bye") this.telemetry.notice(frame);
     } catch (error) { this.reportError(`frame:${frame.t}`, error); }
   }
   onWelcome(frame) {
     if (frame.v !== PROTOCOL.wire_version) { this.telemetry.notice({ code: "protocol", reason: "wire version mismatch" }); return; }
+    const previousSeat = this.mySeat;
     this.mySeat = Number.isInteger(frame.seat) ? frame.seat : 0;
     this.myBiome = frame.biome || seatBiome(this.mySeat);
+    if (previousSeat !== null && previousSeat !== this.mySeat) {
+      this.stagedSteps.clear(); this.drafts.clear();
+    }
+    this.armedGlyph = null; this.dock.setArmed(null); this.renderer.armedGlyph = null;
+    this.renderer.setStaged(this.stagedSteps); this.renderer.setDrafts(this.drafts);
+    this.renderer.activeStone = this.activeStone;
     this.myRole = frame.role || seatRole(this.mySeat);
     this.renderer.setSelf(this.mySeat);
     this.synth.setSelf(this.mySeat, this.myBiome, this.myRole);
@@ -2661,10 +2993,19 @@ class App {
     this.telemetry.setStatus({ mode: this.transport.mode, status: "open" });
     this.firstState = true; this.lastEventKey = "";
   }
+  onDraft(frame) {
+    const draft = normaliseDraft(frame);
+    if (!draft || draft.seat === this.mySeat) return;
+    if (draft.visibility === "hidden") this.drafts.delete(draft.seat);
+    else this.drafts.set(draft.seat, draft);
+    this.renderer.setDrafts(this.drafts);
+    if (this.state) this.telemetry.updateRoster(this.state);
+  }
   onState(frame) {
     const previousWindow = this.state ? this.state.window : null;
     this.state = normaliseState(frame);
     this.beat.apply(this.state);
+    this.synth.setScore(this.state);
     if (!Number.isInteger(this.mySeat) && Array.isArray(this.state.seats)) {
       const mine = this.state.seats.find((seat) => seat && seat.name && seat.name === this.name);
       if (mine) this.mySeat = mine.seat;
@@ -2679,8 +3020,25 @@ class App {
       this.myRole = me.role || this.myRole;
       this.synth.setSelf(this.mySeat, this.myBiome, this.myRole);
     }
-    if (previousWindow !== this.state.window) { this.pendingGlyph = null; this.glyphLockWindow = null; }
+    if (previousWindow !== this.state.window) {
+      this.armedGlyph = null; this.dock.setArmed(null); this.renderer.armedGlyph = null;
+      for (const seat of Array.from(this.drafts.keys())) {
+        const row = this.state.seats.find((item) => item && item.seat === seat);
+        if (!row || !row.connected) this.drafts.delete(seat);
+      }
+    }
+    this.renderer.setStaged(this.stagedSteps);
+    if (this.armedGlyph && !this.legalGlyphs().includes(this.armedGlyph)) {
+      this.armedGlyph = null; this.dock.setArmed(null); this.renderer.armedGlyph = null;
+    }
+    this.renderer.setDrafts(this.drafts);
+    this.renderer.activeStone = this.activeStone;
+    this.renderer.armedGlyph = this.armedGlyph;
     this.renderer.setState(this.state);
+    if (this.state.circle && (this.state.circle.fracture || this.state.circle.novelty > 0.45)) {
+      this.renderer.habitBreak = performance.now() + 4000;
+    }
+    this.synth.setScore(this.state);
     this.hud.update(this.state);
     this.dock.setPlayerBiome(this.myBiome);
     this.dock.update(this.state, this.mySeat, this.pendingGlyph, this.glyphLockWindow);
@@ -2703,6 +3061,7 @@ class App {
       else if (event.kind === "mirror") this.safeAudio(() => this.synth.mirror());
       else if (event.kind === "covenant") this.safeAudio(() => this.synth.gong());
       else if (event.kind === "fracture") this.safeAudio(() => this.synth.fracture());
+      if (event.kind === "mirror" || event.kind === "fracture") this.renderer.habitBreak = performance.now() + 4000;
       else if (event.kind === "relief") this.safeAudio(() => this.synth.relief());
     }
   }
@@ -2751,7 +3110,7 @@ class App {
   }
   onGlyph(frame) {
     if (frame.seat === this.mySeat) {
-      this.pendingGlyph = null;
+      this.armedGlyph = null; this.dock.setArmed(null); this.renderer.armedGlyph = null;
       this.dock.update(this.state, this.mySeat, this.pendingGlyph, this.glyphLockWindow);
     } else {
       this.safeAudio(() => this.synth.playGlyph(frame.intent, frame.seat));
@@ -2762,6 +3121,10 @@ class App {
     this.pendingGlyph = null;
     this.glyphLockWindow = null;
     this.dock.setBusy(false);
+    if (frame.intent || ["bad_stage", "unavailable", "bad_glyph"].includes(frame.code)) {
+      this.armedGlyph = null; this.dock.setArmed(null); this.renderer.armedGlyph = null;
+      this.syncStaged();
+    }
     this.dock.reject(frame.intent || "");
     this.safeAudio(() => this.synth.thud());
     this.telemetry.notice({ code: frame.code || "reject", reason: frame.reason || "" });

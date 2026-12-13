@@ -111,3 +111,13 @@
 - Runtime install fix: the venv had neither `websockets` nor `wsproto`, so Uvicorn served `GET /` but rejected every `/ws/room/{room_id}` upgrade; TestClient bypassed that layer. Added `websockets>=12` to `apps/daykeeper-world/pyproject.toml`, installed it in `.venv`, proved a real two-client Uvicorn upgrade (A saw Seat 1 flip from disconnected to `Kal` connected), and added a dependency/import guard in `test_scaffold.py`.
 - Tests: **447 total** (403 M4 + 29 M5 + 7 M5.1 + 4 M5.2 client guards + 3 additional server WS cases + 1 websocket-backend guard = 447; `test_web_client.py` 27, `test_server_ws.py` 11, `test_scaffold.py` 5). `ruff` and `mypy packages apps` clean; JS bracket scan 0 errors; final client ~136 KiB (<160 KiB).
 - Manual gate: repeat the two-device LAN playtest (phone + desktop). Verify both icons, the Circle Voices roster, a phone background/reconnect, and that the peer remains visible after the old socket closes.
+
+
+## Milestone 5.3 — staged loop + fractal horizon
+- Added additive wire-v1 `stage` (strict `[[phase, stone]]`, <=8 unique phases, optional armed glyph), `draft` (trust-filtered full/rhythm/hidden per recipient), and `state.score` (unfiltered committed active loop).
+- `RoomSession` now keeps staged/active per seat, commits unconditionally at every beat-15->0, persists patterns, derives 4-8 ritual tones from the active pattern, broadcasts committed glyph events/rejects, and rejects legacy `note` frames from stage-mode seats with `bad_stage`.
+- Balance config gained `draft_full_trust: 0.60`, `draft_rhythm_trust: 0.35`, and `stage_max_updates_per_window: 32`; no tuning constants were hardcoded in Python.
+- Client: brush-first anchored 16-wedge horizon (stone 0 inner, 4 outer), five concentric visual rings, budget pips, clear-bar control, armed glyphs, and trust-filtered ghost inlays. The old inner-mandala draw was removed and replaced by the nested `r_k = R0 * rho^(k + phi_zoom)` fractal, regime dynamics, bar imprints, and a verified tablet core.
+- Audio: active score scheduling uses absolute `barStart + phase * step` values from `ctx.currentTime`, a persistent bar origin with an 80-100 ms first-bar cushion and soft drift resync; ambient chimes are suppressed while the score plays, heartbeat remains. `playNote` accepts a scheduled `when`.
+- Tests: **470 total**; `test_web_client.py` 29, `test_server_ws.py` 12, `test_stage_loop.py` 9, `test_wire.py` 20. `ruff` and `mypy packages apps` are clean; final client 156.9 KiB (<160 KiB).
+- Manual gate: live two-device LAN playtest after commit; verify stage drafts, score scheduling, arm/clear, and reconnect persistence.

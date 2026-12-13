@@ -57,7 +57,7 @@ from .archive_store import ArchiveStore
 from .calendar import tzolkin_label
 from .clock import BeatClock
 from .config import ServerConfig
-from .wire import ErrorCode, canonical_intent
+from .wire import ErrorCode, canonical_intent, draft_event, glyph_event, reject
 
 if TYPE_CHECKING:  # pragma: no cover - typing only, avoids a runtime cycle
     from .rooms import SeatView
@@ -89,6 +89,17 @@ class NoteResult:
     reason: str = "ok"
     beat_phase: int = 0
     snapped: bool = False
+
+
+@dataclass(frozen=True)
+class StageResult:
+    """The server's answer to one staged-loop frame."""
+
+    ok: bool
+    code: str | None = None
+    reason: str = "ok"
+    steps: tuple[tuple[int, int], ...] = ()
+    glyph: str | None = None
 
 
 @dataclass(frozen=True)
@@ -142,6 +153,8 @@ class DayOutcome:
     tablet_error: str | None = None
     gate: str | None = None
     events: tuple[dict[str, Any], ...] = ()
+    glyph_events: tuple[dict[str, Any], ...] = ()
+    stage_rejects: tuple[tuple[int, dict[str, Any]], ...] = ()
 
 
 class RoomSession:
@@ -183,6 +196,11 @@ class RoomSession:
         self.last_warnings: list[str] = []
         self.events: list[dict[str, Any]] = []
         self.notes_this_window: dict[int, int] = {}
+        self.staged_patterns: dict[int, tuple[tuple[int, int], ...]] = {}
+        self.active_patterns: dict[int, tuple[tuple[int, int], ...]] = {}
+        self.staged_glyphs: dict[int, str | None] = {}
+        self.stage_seats: set[int] = set()
+        self.stage_updates_window: dict[int, int] = {}
         self.glyphs_this_window: dict[int, int] = {}
         self.glyph_tags_window: set[str] = set()
         self.glyph_intents_window: list[str] = []
@@ -274,6 +292,135 @@ class RoomSession:
         """The public default target for a ritual (most endangered biome)."""
         return self._most_distressed()
 
+    # -- staged loop -----------------------------------------------------
+    def stage(
+        self,
+        seat: int,
+        steps: tuple[tuple[int, int], ...] | list[tuple[int, int]],
+        glyph: str | None,
+    ) -> StageResult:
+        """Store a full next-bar pattern and optionally arm a ritual."""
+        if not 0 <= int(seat) < 7:
+            return StageResult(False, ErrorCode.NOT_JOINED.value, "unknown seat")
+        if not self._known_seat(seat) or not self._view(seat).connected:
+            return StageResult(False, ErrorCode.NOT_JOINED.value, "seat is not connected")
+        limit = self.balance.circle.max_notes_per_seat_per_window
+        if len(steps) > limit:
+            return StageResult(False, ErrorCode.BAD_STAGE.value, f"steps is limited to {limit}")
+        normalized: list[tuple[int, int]] = []
+        seen: set[int] = set()
+        for item in steps:
+            if not isinstance(item, (tuple, list)) or len(item) != 2:
+                return StageResult(False, ErrorCode.BAD_STAGE.value, "each step must be [phase, stone]")
+            phase, stone = int(item[0]), int(item[1])
+            if isinstance(item[0], bool) or isinstance(item[1], bool):
+                return StageResult(False, ErrorCode.BAD_STAGE.value, "phase and stone must be integers")
+            if not 0 <= phase <= 15 or not 0 <= stone <= 4:
+                return StageResult(False, ErrorCode.BAD_STAGE.value, "phase/stone out of range")
+            if phase in seen:
+                return StageResult(False, ErrorCode.BAD_STAGE.value, "a phase may appear at most once")
+            seen.add(phase)
+            normalized.append((phase, stone))
+        canonical_glyph: str | None = None
+        if glyph is not None:
+            canonical_glyph = canonical_intent(glyph)
+            known = {intent.value for intent in IntentGlyph}
+            if canonical_glyph not in known:
+                return StageResult(False, ErrorCode.BAD_GLYPH.value, f"unknown ritual {canonical_glyph!r}")
+            if canonical_glyph not in self.legal_glyphs(seat):
+                return StageResult(False, ErrorCode.UNAVAILABLE.value, "ritual is not currently legal")
+        updates = self.stage_updates_window.get(seat, 0)
+        if updates >= self.balance.circle.stage_max_updates_per_window:
+            return StageResult(False, ErrorCode.BAD_STAGE.value, "stage edits are flooding this window")
+        normalized.sort()
+        self.staged_patterns[seat] = tuple(normalized)
+        self.staged_glyphs[seat] = canonical_glyph
+        self.stage_seats.add(seat)
+        self.stage_updates_window[seat] = updates + 1
+        return StageResult(True, steps=tuple(normalized), glyph=canonical_glyph)
+
+    def draft_for(self, sender: int, recipient: int) -> dict[str, Any] | None:
+        """Build one recipient's trust-filtered view of a staged pattern."""
+        if not self._known_seat(sender) or not self._known_seat(recipient):
+            return None
+        sender_view = self._view(sender)
+        recipient_view = self._view(recipient)
+        if not sender_view.connected or not recipient_view.connected:
+            return None
+        steps = self.staged_patterns.get(sender)
+        if steps is None:
+            steps = self.active_patterns.get(sender, ())
+        if sender == recipient:
+            visibility = "full"
+        else:
+            weight = float(self.circle.matrix[sender][recipient])
+            if weight >= self.balance.circle.draft_full_trust:
+                visibility = "full"
+            elif weight >= self.balance.circle.draft_rhythm_trust:
+                visibility = "rhythm"
+            else:
+                visibility = "hidden"
+        if visibility == "hidden":
+            return draft_event(sender, self.window, "hidden", [], None)
+        if visibility == "rhythm":
+            return draft_event(
+                sender, self.window, "rhythm", [(phase, None) for phase, _ in steps], None
+            )
+        return draft_event(
+            sender, self.window, "full", list(steps), self.staged_glyphs.get(sender)
+        )
+
+    def _commit_bar(self) -> tuple[tuple[dict[str, Any], ...], tuple[tuple[int, dict[str, Any]], ...]]:
+        """Commit connected patterns, ingest them, and execute armed rituals."""
+        views = self._views()
+        connected = {view.index for view in views if view.connected}
+        for seat in sorted(connected):
+            if seat not in self.stage_seats:
+                continue
+            active = self.staged_patterns.get(seat, ())
+            self.active_patterns[seat] = active
+            for phase, stone in active:
+                self.analyzer.ingest(NoteEvent(seat=seat, stone=stone, beat_phase=phase))
+        glyph_events: list[dict[str, Any]] = []
+        rejects: list[tuple[int, dict[str, Any]]] = []
+        for seat in sorted(connected):
+            intent = self.staged_glyphs.get(seat)
+            if intent is None:
+                continue
+            pattern = self.active_patterns.get(seat, ())
+            unique: list[int] = []
+            for _phase, stone in pattern:
+                if stone not in unique:
+                    unique.append(stone)
+            base = (0, 2, 4, 1)
+            while len(unique) < 4:
+                unique.append(base[len(unique) % len(base)])
+            tones = tuple(unique[:8])
+            decision = self.submit_glyph(seat, intent, None, tones, None)
+            if decision.accepted:
+                glyph_events.append(
+                    glyph_event(
+                        seat,
+                        decision.intent,
+                        self._most_distressed(),
+                        tones,
+                        decision.effects,
+                    )
+                )
+            else:
+                rejects.append(
+                    (
+                        seat,
+                        reject(
+                            decision.code or ErrorCode.BAD_GLYPH.value,
+                            decision.reason,
+                            intent=decision.intent,
+                        ),
+                    )
+                )
+            self.staged_glyphs[seat] = None
+        return tuple(glyph_events), tuple(rejects)
+
     # -- notes ----------------------------------------------------------
     def ingest_note(self, seat: int, stone: int, phase: int | None = None) -> NoteResult:
         """Stamp and ingest one note into the open window."""
@@ -281,6 +428,8 @@ class RoomSession:
             return NoteResult(False, ErrorCode.NOT_JOINED.value, "unknown seat")
         if not self._known_seat(seat) or not self._view(seat).connected:
             return NoteResult(False, ErrorCode.NOT_JOINED.value, "seat is not connected")
+        if seat in self.stage_seats:
+            return NoteResult(False, ErrorCode.BAD_STAGE.value, "seat uses the staged loop")
         if not 0 <= int(stone) <= 4:
             return NoteResult(False, ErrorCode.BAD_NOTE.value, "stone must be in 0..4")
         limit = self.balance.circle.max_notes_per_seat_per_window
@@ -657,6 +806,7 @@ class RoomSession:
     def _close_window(self) -> DayOutcome:
         """Close one ritual window and advance exactly one world day."""
         views = self._views()
+        glyph_events, stage_rejects = self._commit_bar()
         metrics = self.analyzer.close()
         self._update_circle(metrics)
         conf = self.balance.concrescence
@@ -776,6 +926,7 @@ class RoomSession:
         self.events = events
         self.pending = PendingEffects()
         self.notes_this_window.clear()
+        self.stage_updates_window.clear()
         self.glyphs_this_window.clear()
         self.glyph_tags_window.clear()
         self.glyph_intents_window.clear()
@@ -792,6 +943,8 @@ class RoomSession:
             tablet_error=tablet_error,
             gate=self.last_gate,
             events=tuple(events),
+            glyph_events=glyph_events,
+            stage_rejects=stage_rejects,
         )
 
     # -- wire state -----------------------------------------------------
@@ -844,10 +997,20 @@ class RoomSession:
                 "biome": view.biome,
                 "role": view.role,
                 "connected": view.connected,
-                "notes": self.notes_this_window.get(view.index, 0),
+                "notes": (
+                    len(self.active_patterns.get(view.index, ()))
+                    if view.index in self.stage_seats
+                    else self.notes_this_window.get(view.index, 0)
+                ),
                 "legal": list(self.legal_glyphs(view.index)),
             }
             for view in views
+        ]
+        score = [
+            [view.index, phase, stone]
+            for view in views
+            if view.connected
+            for phase, stone in sorted(self.active_patterns.get(view.index, ()))
         ]
         return {
             "t": "state",
@@ -865,6 +1028,7 @@ class RoomSession:
             },
             "biomes": biomes,
             "seats": seats,
+            "score": score,
             "trust": {
                 "circle": {
                     "mean": self._round(self._circle_mean()),
@@ -936,4 +1100,5 @@ __all__ = [
     "NoteResult",
     "PendingEffects",
     "RoomSession",
+    "StageResult",
 ]

@@ -13,6 +13,7 @@ Endpoint: `ws://<host>/ws/room/<room_id>` (room ids: `[a-z0-9][a-z0-9_-]{0,31}`)
 | `join` | `name` (1–64 chars), `seat_token` (optional), `v` (optional, 1) | must be the first frame |
 | `note` | `stone` 0–4, `phase` 0–15 optional | phase is a hint; the server snaps it within ±1 beat |
 | `glyph` | `intent`, `tones` (4–8 ints 0–4), `target` optional, `attached_tablet_hash` optional | `seal_covenant` is accepted as an alias for `propose_covenant` |
+| `stage` | `steps` (≤8 `[[phase, stone]]` pairs, unique phase 0–15, stone 0–4), `glyph` optional/null | a full next-bar loop pattern; `bad_stage` for invalid shape/duplicates/cap |
 | `leave` | — | frees the seat immediately and invalidates its token |
 | `ping` | — | answered with `pong` |
 | `reset` | — | host only; closes every socket and replaces the room |
@@ -22,9 +23,10 @@ Endpoint: `ws://<host>/ws/room/<room_id>` (room ids: `[a-z0-9][a-z0-9_-]{0,31}`)
 | frame | fields |
 |---|---|
 | `welcome` | `v`, `room_id`, `seat`, `seat_token`, `name`, `biome`, `role`, `reconnected` |
-| `state` | `v`, `room_id`, `day`, `beat`, `window`, `wayeb`, `tzolkin`, `trecena`, `biomes`, `seats`, `trust`, `alpha`, `circle`, `live`, `warnings`, `events`, `archive` |
+| `state` | `v`, `room_id`, `day`, `beat`, `window`, `wayeb`, `tzolkin`, `trecena`, `biomes`, `seats`, `score`, `trust`, `alpha`, `circle`, `live`, `warnings`, `events`, `archive` |
 | `note` | `seat`, `stone`, `beat_phase`, `window`, `snapped` (server-stamped) |
 | `glyph` | `seat`, `intent`, `target`, `tones`, `accepted`, `effects` |
+| `draft` | `seat`, `window`, `visibility` (`full`/`rhythm`/`hidden`), `steps`, `glyph` | a trust-filtered staged preview; rhythm steps have `null` stones; hidden sends `[]` |
 | `reject` | `code`, `reason`, optional `intent` (structured feedback) |
 | `tablet` | `room_id`, `tablet` (sealed `ClayTablet`), `fold`, `grid` (16×16), `verified`, `parent_hash`, `trecena` |
 | `error` | `code`, `reason` |
@@ -48,6 +50,7 @@ Endpoint: `ws://<host>/ws/room/<room_id>` (room ids: `[a-z0-9][a-z0-9_-]{0,31}`)
              "phase_coherence": 0.833, "turn_taking_balance": 1.0,
              "dominance": 0.333, "dominant_seat": 0, "motif_entropy": 0.97,
              "interlocks": 5, "fracture": false, "habit": false, "damping": null},
+  "score": [[0, 0, 3], [0, 4, 1]],
   "archive": {"tablets": 0, "latest": null, "legacy": {"preserved_skills": []}}
 }
 ```
@@ -55,7 +58,7 @@ Endpoint: `ws://<host>/ws/room/<room_id>` (room ids: `[a-z0-9][a-z0-9_-]{0,31}`)
 ### Error codes
 
 `bad_join`, `room_full`, `not_joined`, `bad_note`, `note_flood`, `glyph_limit`,
-`bad_glyph`, `malformed`, `honesty` (GL-HONEST-06), `symbol`, `motif`,
+`bad_glyph`, `bad_stage`, `malformed`, `honesty` (GL-HONEST-06), `symbol`, `motif`,
 `unavailable`, `too_large`, `unknown_type`, `reset_denied`, `internal`.
 
 ## HTTP
@@ -109,3 +112,17 @@ owner, so it can never unregister or disconnect the new peer. The wire fields
 are unchanged (`WIRE_VERSION` stays **1**). The telemetry drawer's read-only
 **Circle Voices** roster and the measured HUD/dock clear zone are presentation
 only; they do not add client-chosen world state.
+
+### M5.3 staged-loop additions (non-normative)
+
+`stage` is the authoritative 16-step sequencer frame. The server stores a
+per-seat `staged` buffer and, at every beat 15 -> 0, unconditionally copies it to
+`active` for connected stage-mode seats, ingests the active steps into the
+analyzer once, re-runs GL-HONEST-06 for any armed glyph, and broadcasts the new
+`state.score`. Patterns persist across bars until replaced or cleared.
+
+A recipient receives a `draft` built from `trust.circle.matrix[sender][recipient]`:
+full at `>= draft_full_trust` (0.60), rhythm-only at `>= draft_rhythm_trust`
+(0.35), and an empty hidden frame below it. `state.score` is the committed,
+unfiltered active loop. Stage-mode seats reject legacy `note` frames with
+`bad_stage`. The wire version remains **1**.

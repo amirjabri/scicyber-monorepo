@@ -121,6 +121,9 @@ class Circle:
     bridge_gain: float
     max_notes_per_seat_per_window: int
     max_glyphs_per_seat_per_window: int
+    draft_full_trust: float
+    draft_rhythm_trust: float
+    stage_max_updates_per_window: int
 
 
 @dataclass(frozen=True)
@@ -306,6 +309,11 @@ def load_balance_config(path: Path | str | None = None) -> BalanceConfig:
             ),
             max_glyphs_per_seat_per_window=_integer(
                 section, "max_glyphs_per_seat_per_window", "circle"
+            ),
+            draft_full_trust=_number(section, "draft_full_trust", "circle"),
+            draft_rhythm_trust=_number(section, "draft_rhythm_trust", "circle"),
+            stage_max_updates_per_window=_integer(
+                section, "stage_max_updates_per_window", "circle"
             ),
         )
 

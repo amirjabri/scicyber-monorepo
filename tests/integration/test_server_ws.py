@@ -223,3 +223,72 @@ def test_replaced_socket_cannot_clobber_the_reconnected_seat(tmp_path: Path) -> 
                     assert room is not None
                     assert room.seats[1].connected is True
                     assert client.app.state.hub.socket_for("r1", 1) is not None
+
+
+def _until_draft(socket: object, seat: int, limit: int = 80) -> dict[str, object]:
+    for _ in range(limit):
+        message = socket.receive_json()  # type: ignore[attr-defined]
+        if (
+            message.get("t") == "draft"
+            and message.get("seat") == seat
+            and message.get("steps")
+        ):
+            return message
+    raise AssertionError(f"no draft for seat {seat}")
+
+
+def _set_trust(session: object, values: dict[tuple[int, int], float]) -> None:
+    from shamanic_engine import TrustGraph
+
+    circle = session.circle  # type: ignore[attr-defined]
+    names = circle.names
+    rows = [[0.0 if i == j else 0.5 for j in range(len(names))] for i in range(len(names))]
+    for (sender, recipient), value in values.items():
+        rows[sender][recipient] = value
+    session.circle = TrustGraph(names, tuple(tuple(row) for row in rows))  # type: ignore[attr-defined]
+
+
+def test_staged_loop_trusted_drafts_arm_and_commit(tmp_path: Path) -> None:
+    with TestClient(create_app(_config(tmp_path))) as client, contextlib.ExitStack() as stack:
+        a = stack.enter_context(client.websocket_connect("/ws/room/r1"))
+        a.send_json({"t": "join", "name": "Uma"})
+        assert a.receive_json()["t"] == "welcome"
+        _until(a, "state")
+        b = stack.enter_context(client.websocket_connect("/ws/room/r1"))
+        b.send_json({"t": "join", "name": "Kal"})
+        assert b.receive_json()["t"] == "welcome"
+        _until(a, "state")
+        _until(b, "state")
+
+        room = client.app.state.registry.get("r1")
+        assert room is not None and room.session is not None
+        _set_trust(room.session, {(0, 1): 0.70, (1, 0): 0.40})
+
+        a.send_json({"t": "stage", "steps": [[0, 0], [4, 2]], "glyph": None})
+        full = _until_draft(b, 0)
+        assert full["visibility"] == "full"
+        assert full["steps"] == [[0, 0], [4, 2]]
+
+        b.send_json({"t": "stage", "steps": [[2, 1]], "glyph": None})
+        rhythm = _until_draft(a, 1)
+        assert rhythm["visibility"] == "rhythm"
+        assert rhythm["steps"] == [[2, None]]
+
+        a.send_json(
+            {"t": "stage", "steps": [[0, 0], [4, 2]], "glyph": "offer_feast"}
+        )
+        assert _until_draft(b, 0)["glyph"] == "offer_feast"
+        response = client.post("/api/rooms/r1/tick", params={"beats": 16})
+        assert response.status_code == 200
+        state_a = _until(a, "state")
+        state_b = _until(b, "state")
+        assert state_a["score"] == [[0, 0, 0], [0, 4, 2], [1, 2, 1]]
+        assert state_b["score"] == state_a["score"]
+        glyph = _until(a, "glyph")
+        assert glyph["seat"] == 0 and glyph["intent"] == "offer_feast"
+
+        response = client.post("/api/rooms/r1/tick", params={"beats": 16})
+        assert response.status_code == 200
+        persisted = _until(a, "state")
+        assert persisted["score"] == state_a["score"]
+        assert persisted["day"] == 350

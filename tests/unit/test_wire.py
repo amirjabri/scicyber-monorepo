@@ -13,10 +13,12 @@ from daykeeper_world.wire import (
     Note,
     Ping,
     Reset,
+    Stage,
     WireError,
     bye,
     canonical_intent,
     decode_client_message,
+    draft_event,
     error,
     glyph_event,
     note_event,
@@ -109,3 +111,45 @@ def test_outbound_builders_are_json_safe() -> None:
     ]
     encoded = json.dumps(frames)
     assert json.loads(encoded) == frames
+
+
+def test_stage_canonicalises_and_allows_empty_or_eight_steps() -> None:
+    assert _decode({"t": "stage", "steps": [], "glyph": None}) == Stage((), None)
+    message = _decode(
+        {"t": "stage", "steps": [[4, 1], [0, 3]], "glyph": "seal_covenant"}
+    )
+    assert message == Stage(((0, 3), (4, 1)), "propose_covenant")
+    eight = _decode(
+        {"t": "stage", "steps": [[i, i % 5] for i in range(8)], "glyph": None}
+    )
+    assert isinstance(eight, Stage) and len(eight.steps) == 8
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"t": "stage", "steps": None},
+        {"t": "stage", "steps": [[0, 0]] * 9},
+        {"t": "stage", "steps": [[0]]},
+        {"t": "stage", "steps": [[0, 0, 0]]},
+        {"t": "stage", "steps": [[True, 0]]},
+        {"t": "stage", "steps": [[0, False]]},
+        {"t": "stage", "steps": [[16, 0]]},
+        {"t": "stage", "steps": [[0, 5]]},
+        {"t": "stage", "steps": [[0, 0], [0, 1]]},
+    ],
+)
+def test_stage_rejects_malformed_or_duplicate_steps(payload: dict[str, object]) -> None:
+    with pytest.raises(WireError) as exc:
+        _decode(payload)
+    assert exc.value.code is ErrorCode.BAD_STAGE
+
+
+def test_draft_builder_keeps_null_stones_for_rhythm_only() -> None:
+    full = draft_event(0, 7, "full", [(0, 2)], "offer_feast")
+    rhythm = draft_event(0, 7, "rhythm", [(0, None)], None)
+    hidden = draft_event(0, 7, "hidden", [], None)
+    assert full["steps"] == [[0, 2]] and full["glyph"] == "offer_feast"
+    assert rhythm["steps"] == [[0, None]] and rhythm["glyph"] is None
+    assert hidden["steps"] == [] and hidden["visibility"] == "hidden"
+    json.dumps([full, rhythm, hidden])

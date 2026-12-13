@@ -96,7 +96,7 @@ def test_oversized_frame_closes_the_socket(tmp_path: Path) -> None:
         socket.receive_json()
         _until(socket, "state")
         socket.send_json({"t": "glyph", "intent": "offer_feast", "tones": list(range(40))})
-        error_frame = socket.receive_json()
+        error_frame = _until(socket, "error")
         assert error_frame["code"] == "too_large"
         with pytest.raises(WebSocketDisconnect):
             socket.receive_json()

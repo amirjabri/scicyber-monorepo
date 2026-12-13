@@ -25,6 +25,7 @@ class ErrorCode(StrEnum):
     NOTE_FLOOD = "note_flood"
     GLYPH_LIMIT = "glyph_limit"
     BAD_GLYPH = "bad_glyph"
+    BAD_STAGE = "bad_stage"
     MALFORMED = "malformed"
     HONESTY = "honesty"
     SYMBOL = "symbol"
@@ -66,6 +67,14 @@ class Glyph:
 
 
 @dataclass(frozen=True)
+class Stage:
+    """A full next-bar 16-step pattern plus an optional armed ritual."""
+
+    steps: tuple[tuple[int, int], ...]
+    glyph: str | None = None
+
+
+@dataclass(frozen=True)
 class Leave:
     pass
 
@@ -80,7 +89,7 @@ class Reset:
     pass
 
 
-ClientMessage = Join | Note | Glyph | Leave | Ping | Reset
+ClientMessage = Join | Note | Glyph | Stage | Leave | Ping | Reset
 
 #: The M4 scope names ``SEAL_COVENANT``; Tier 0 calls the opcode
 #: ``propose_covenant``. The wire accepts the alias and emits the canonical name.
@@ -117,7 +126,9 @@ def _require_int(value: object, name: str) -> int:
 
 
 
-def decode_client_message(raw: str | bytes, *, max_bytes: int = 16384) -> ClientMessage:
+def decode_client_message(
+    raw: str | bytes, *, max_bytes: int = 16384, max_stage_steps: int = 8
+) -> ClientMessage:
     """Parse one client frame.
 
     Args:
@@ -187,6 +198,39 @@ def decode_client_message(raw: str | bytes, *, max_bytes: int = 16384) -> Client
             tones=tuple(tones),
             attached_tablet_hash=attached,
         )
+    if kind == "stage":
+        raw_steps = payload.get("steps")
+        if not isinstance(raw_steps, list):
+            raise _fail(ErrorCode.BAD_STAGE, "steps must be a list")
+        if len(raw_steps) > max_stage_steps:
+            raise _fail(ErrorCode.BAD_STAGE, f"steps is limited to {max_stage_steps}")
+        steps: list[tuple[int, int]] = []
+        seen: set[int] = set()
+        for item in raw_steps:
+            if not isinstance(item, list) or len(item) != 2:
+                raise _fail(ErrorCode.BAD_STAGE, "each step must be [phase, stone]")
+            try:
+                phase = _require_int(item[0], "phase")
+                stone = _require_int(item[1], "stone")
+            except WireError as exc:
+                raise _fail(ErrorCode.BAD_STAGE, exc.reason) from exc
+            if not 0 <= phase <= 15:
+                raise _fail(ErrorCode.BAD_STAGE, "phase must be in 0..15")
+            if not 0 <= stone <= 4:
+                raise _fail(ErrorCode.BAD_STAGE, "stone must be in 0..4")
+            if phase in seen:
+                raise _fail(ErrorCode.BAD_STAGE, "a phase may appear at most once")
+            seen.add(phase)
+            steps.append((phase, stone))
+        steps.sort()
+        raw_glyph = payload.get("glyph")
+        try:
+            glyph = None if raw_glyph is None else _require_str(
+                raw_glyph, "glyph", limit=64
+            )
+        except WireError as exc:
+            raise _fail(ErrorCode.BAD_STAGE, exc.reason) from exc
+        return Stage(tuple(steps), None if glyph is None else canonical_intent(glyph))
     if kind == "leave":
         return Leave()
     if kind == "ping":
@@ -277,6 +321,24 @@ def pong() -> dict[str, Any]:
     return {"t": "pong"}
 
 
+def draft_event(
+    seat: int,
+    window: int,
+    visibility: str,
+    steps: list[tuple[int, int | None]],
+    glyph: str | None = None,
+) -> dict[str, Any]:
+    """A trust-filtered staged-pattern preview for one recipient."""
+    return {
+        "t": "draft",
+        "seat": seat,
+        "window": window,
+        "visibility": visibility,
+        "steps": [[phase, stone] for phase, stone in steps],
+        "glyph": glyph,
+    }
+
+
 __all__ = [
     "WIRE_VERSION",
     "ClientMessage",
@@ -287,10 +349,12 @@ __all__ = [
     "Note",
     "Ping",
     "Reset",
+    "Stage",
     "WireError",
     "bye",
     "canonical_intent",
     "decode_client_message",
+    "draft_event",
     "error",
     "glyph_event",
     "note_event",

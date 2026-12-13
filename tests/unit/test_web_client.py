@@ -16,7 +16,9 @@ from daykeeper_world.wire import (
     Note,
     Ping,
     Reset,
+    Stage,
     bye,
+    draft_event,
     error,
     glyph_event,
     note_event,
@@ -159,6 +161,7 @@ def _server_frame_types() -> set[str]:
         welcome("r", 0, "tok", "Uma", "river_clay", "valley"),
         note_event(0, 0, 0, 0, False),
         glyph_event(0, "offer_feast", "river_clay", (0, 2, 4, 2), ("feast",)),
+        draft_event(0, 0, "hidden", [], None),
         reject("bad_note", "x"),
         error("malformed", "x"),
         bye("left"),
@@ -171,7 +174,7 @@ def test_protocol_block_matches_python_wire() -> None:
     protocol = _protocol()
     assert protocol["wire_version"] == WIRE_VERSION == 1
 
-    clients = {cls.__name__.lower() for cls in (Join, Note, Glyph, Leave, Ping, Reset)}
+    clients = {cls.__name__.lower() for cls in (Join, Note, Glyph, Stage, Leave, Ping, Reset)}
     assert set(protocol["client_frames"]) == clients  # type: ignore[arg-type]
     assert set(protocol["server_frames"]) == _server_frame_types()  # type: ignore[arg-type]
     assert set(protocol["error_codes"]) == {  # type: ignore[arg-type]
@@ -379,10 +382,10 @@ def test_own_note_echo_is_not_double_counted() -> None:
     assert "if (sent) this.bumpNotes" in text
 
 
-def test_glyph_frame_does_not_guess_target() -> None:
+def test_stage_frame_does_not_guess_target() -> None:
     text = _text()
     assert "target: this.mostDistressed()" not in text
-    assert 'this.transport.send({ t: "glyph", intent, tones })' in text
+    assert 'this.transport.send({ t: "stage", steps, glyph: this.armedGlyph })' in text
 
 
 def test_transient_close_keeps_socket_retrying() -> None:
@@ -439,3 +442,31 @@ def test_connected_seat_presence_is_unmistakable() -> None:
     assert "role === \"trickster\"" in body
     assert "setLineDash" in body
     assert "outer presence halo" in body.lower() or "presence" in body.lower()
+
+
+def test_m53_stage_draft_score_and_horizon_contracts() -> None:
+    text = _text()
+    protocol = _protocol()
+    assert "stage" in protocol["client_frames"]
+    assert "draft" in protocol["server_frames"]
+    assert "score" in protocol["state_paths"]
+    assert "bad_stage" in protocol["error_codes"]
+    for marker in (
+        "normaliseDraft", "hitHorizon", "drawFractal", "drawHorizon",
+        "stagedSteps", "armedGlyph", "clearBar", "STONE_RGB", "scheduleScore",
+        "barStart", "this.renderer.tablet",
+    ):
+        assert marker in text, marker
+    assert 'id="clearBar"' in text
+    assert text.count('class="glyph-btn') == 5
+    assert "drawInstrument" not in text and "hitStone" not in text and "hitGlyph" not in text
+
+
+def test_m53_scheduler_uses_absolute_bar_phase() -> None:
+    text = _text()
+    assert "const when = barStart + phase * step;" in text
+    assert "barStart" in text and "16 * step" in text
+    assert "ctx.currentTime" in text
+    assert "0.12" in text
+    assert "D = clamp(Math.round(dEff), 1, 4)" in text
+    assert "R0 = R_h / rho" in text

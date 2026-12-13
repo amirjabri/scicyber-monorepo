@@ -46,9 +46,10 @@ Milestone 4 evidence:
 
 The live hub serves the Milestone 5.1 Simulacrum client at `/`: a slate HUD,
 HTML/SVG ritual seals and carved stone pads over a server-state canvas, with a
-beat-synced heartbeat. The telemetry drawer includes a read-only **Circle
-Voices** roster, and the canvas ring is measured against the actual HUD/dock so
-every seat stays visible. The same document runs as `file://` for honest solo
+beat-synced heartbeat. The telemetry drawer includes a read-only **Circle Voices** roster; the anchored
+16-step horizon ring and the fractal zoom mandala are driven by server `score`,
+`draft`, and `state` frames. The canvas ring is measured against the actual
+HUD/dock so every seat stays visible. The same document runs as `file://` for honest solo
 practice:
 
 ```bash
@@ -73,7 +74,7 @@ For a remote friends' night, expose the hub with a tunnel such as
 `wss://` automatically. Do not expose the bare LAN server publicly: the M5 hub
 intentionally has no accounts or TLS.
 
-`make check` covers **447 tests** (M4's 403 plus the M5/M5.1/M5.2 static
+`make check` covers **470 tests** (M4's 403 plus the M5/M5.1/M5.2 static
 client audit, asset-loader, static-route, live-room fan-out and reconnect
 guards). The server serializes join/leave/reconnect fan-out and protects a
 reconnected seat from its old socket finalizer. The make targets use the

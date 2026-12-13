@@ -16,6 +16,7 @@ from contextlib import asynccontextmanager, suppress
 from dataclasses import asdict
 from typing import Any
 
+from anyio import BrokenResourceError, ClosedResourceError
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from shamanic_engine import load_balance_config
@@ -23,7 +24,7 @@ from shamanic_engine import load_balance_config
 from . import __version__
 from .archive_store import ArchiveStore, TabletRecord
 from .config import ServerConfig
-from .rooms import RoomRegistry
+from .rooms import Room, RoomRegistry
 from .session import RoomSession
 from .web_assets import WebAssets, default_web_dir, load_web_assets
 from .wire import (
@@ -34,6 +35,7 @@ from .wire import (
     Note,
     Ping,
     Reset,
+    Stage,
     WireError,
     bye,
     decode_client_message,
@@ -85,7 +87,7 @@ class RoomHub:
         try:
             await socket.send_json(payload)
             return True
-        except (RuntimeError, WebSocketDisconnect):
+        except (RuntimeError, WebSocketDisconnect, BrokenResourceError, ClosedResourceError):
             return False
 
     async def broadcast(self, room_id: str, payload: dict[str, Any]) -> None:
@@ -99,6 +101,42 @@ class RoomHub:
             with suppress(RuntimeError, WebSocketDisconnect):
                 await socket.close(code=1000)
             self.unregister(room_id, seat)
+
+
+async def _broadcast_state_with_drafts(
+    room_id: str, room: Room, hub: RoomHub
+) -> None:
+    """Broadcast state and each recipient's trust-filtered staged previews."""
+    session = room.session
+    if session is None:
+        return
+    await hub.broadcast(room_id, session.state())
+    views = room.seat_views()
+    for recipient in views:
+        if not recipient.connected:
+            continue
+        target = hub.socket_for(room_id, recipient.index)
+        if target is None:
+            continue
+        for sender in views:
+            if not sender.connected:
+                continue
+            draft = session.draft_for(sender.index, recipient.index)
+            if draft is not None:
+                await hub.send(target, draft)
+
+
+async def _broadcast_outcome(room_id: str, room: Room, outcome: Any, hub: RoomHub) -> None:
+    """State/drafts plus committed glyphs, rejects, and tablets for one bar."""
+    await _broadcast_state_with_drafts(room_id, room, hub)
+    for event in outcome.glyph_events:
+        await hub.broadcast(room_id, event)
+    for seat, frame in outcome.stage_rejects:
+        target = hub.socket_for(room_id, seat)
+        if target is not None:
+            await hub.send(target, frame)
+    if outcome.tablet_event is not None:
+        await hub.broadcast(room_id, outcome.tablet_event)
 
 
 async def _pump(
@@ -116,9 +154,7 @@ async def _pump(
                 continue
             async with room.lock:
                 for outcome in session.advance_beats(1):
-                    await hub.broadcast(room_id, outcome.state)
-                    if outcome.tablet_event is not None:
-                        await hub.broadcast(room_id, outcome.tablet_event)
+                    await _broadcast_outcome(room_id, room, outcome, hub)
 
 
 def create_app(config: ServerConfig | None = None) -> FastAPI:
@@ -239,9 +275,7 @@ def create_app(config: ServerConfig | None = None) -> FastAPI:
         async with room.lock:
             outcomes = session.advance_beats(int(beats))
             for outcome in outcomes:
-                await hub.broadcast(room_id, outcome.state)
-                if outcome.tablet_event is not None:
-                    await hub.broadcast(room_id, outcome.tablet_event)
+                await _broadcast_outcome(room_id, room, outcome, hub)
         return JSONResponse(
             {
                 "beats": int(beats),
@@ -314,7 +348,7 @@ def create_app(config: ServerConfig | None = None) -> FastAPI:
                     result.reconnected,
                 ),
             )
-            await hub.broadcast(room_id, session.state())
+            await _broadcast_state_with_drafts(room_id, room, hub)
 
 
         try:
@@ -325,7 +359,13 @@ def create_app(config: ServerConfig | None = None) -> FastAPI:
                     break
                 try:
                     message = decode_client_message(
-                        raw, max_bytes=settings.max_message_bytes
+                        raw,
+                        max_bytes=settings.max_message_bytes,
+                        max_stage_steps=(
+                            session.balance.circle.max_notes_per_seat_per_window
+                            if session is not None
+                            else 8
+                        ),
                     )
                 except WireError as exc:
                     await hub.send(socket, error(exc.code.value, exc.reason))
@@ -335,7 +375,30 @@ def create_app(config: ServerConfig | None = None) -> FastAPI:
                         break
                     continue
 
-                if isinstance(message, Note):
+                if isinstance(message, Stage):
+                    async with room.lock:
+                        stage_result = session.stage(
+                            seat, message.steps, message.glyph
+                        )
+                        if not stage_result.ok:
+                            await hub.send(
+                                socket,
+                                reject(
+                                    stage_result.code or ErrorCode.BAD_STAGE.value,
+                                    stage_result.reason,
+                                ),
+                            )
+                            continue
+                        for view in room.seat_views():
+                            if not view.connected:
+                                continue
+                            target = hub.socket_for(room_id, view.index)
+                            if target is None:
+                                continue
+                            draft = session.draft_for(seat, view.index)
+                            if draft is not None:
+                                await hub.send(target, draft)
+                elif isinstance(message, Note):
                     async with room.lock:
                         note = session.ingest_note(seat, message.stone, message.phase)
                         if note.ok:
@@ -387,7 +450,7 @@ def create_app(config: ServerConfig | None = None) -> FastAPI:
                         room.leave(seat)
                         hub.unregister(room_id, seat)
                         await hub.send(socket, bye("left"))
-                        await hub.broadcast(room_id, session.state())
+                        await _broadcast_state_with_drafts(room_id, room, hub)
                     with suppress(RuntimeError, WebSocketDisconnect):
                         await socket.close(code=1000)
                     break
@@ -424,7 +487,7 @@ def create_app(config: ServerConfig | None = None) -> FastAPI:
                         room.disconnect(seat, settings.monotonic_fn())
                         if room.session is not None:
                             with suppress(RuntimeError, WebSocketDisconnect):
-                                await hub.broadcast(room_id, room.session.state())
+                                await _broadcast_state_with_drafts(room_id, room, hub)
 
     return app
 

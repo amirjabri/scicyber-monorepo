@@ -33,6 +33,9 @@ def test_every_circle_constant_is_loaded() -> None:
     assert circle.bridge_gain == pytest.approx(0.10)
     assert circle.max_notes_per_seat_per_window == 8
     assert circle.max_glyphs_per_seat_per_window == 1
+    assert circle.draft_full_trust == pytest.approx(0.60)
+    assert circle.draft_rhythm_trust == pytest.approx(0.35)
+    assert circle.stage_max_updates_per_window == 32
 
 
 def test_missing_circle_section_fails_by_name(tmp_path: Path) -> None:

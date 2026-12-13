@@ -322,3 +322,35 @@ surplus settles at `0.3571` (= `0.10 / 0.28`). A biome seeded at `eco 0.20`,
     biome/role, `(you)` on the local seat and the live per-window note count.
     Names are inserted with `textContent`, never `innerHTML`; there are no
     inputs, chat controls or client-side membership edits.
+
+### M5.3 implementation notes (staged loop and fractal horizon)
+
+29. **Two buffers, one authoritative bar.** Each seat has a `staged` next-bar
+    pattern and an `active` committed pattern. `stage` is validated against the
+    balance note cap, unique phases, and a per-window edit cap. At beat 15 -> 0
+    the server unconditionally copies staged to active for connected stage-mode
+    seats, ingests the active steps into the analyzer once, persists the pattern
+    across bars, and re-runs GL-HONEST-06 for the armed glyph. `note` remains
+    valid for M5 clients; a stage-mode seat sending a live note gets `bad_stage`
+    rather than a double-counted analyzer event.
+30. **Trust-filtered previews, honest committed score.** A `draft` is built from
+    the directional `trust.circle.matrix[sender][recipient]`: full at or above
+    `draft_full_trust` (0.60), rhythm-only with null stones at or above
+    `draft_rhythm_trust` (0.35), and an empty hidden frame below it. The committed
+    `state.score` is intentionally unfiltered across connected seats so every
+    client can schedule the same active loop. Thresholds and the stage update cap
+    live in `balance_v1.yaml`; the wire remains v1 and additive.
+31. **Anchored horizon and fractal zoom.** The measured HUD/dock clear zone fixes
+    the 16 x 5 horizon ring; stone 0 is the inner ring and stone 4 the outer ring,
+    but taps are brush-first and target only the 16 wedges. The surrounding
+    fractal uses `r_k = R0 * rho^(k + phi_zoom)`, `R0 = R_h / rho`, fold from
+    bloom, octave depth/contrast from `d_eff`, and regime-driven phi/shear.
+    Committed patterns imprint on outgoing octaves; the verified 16 x 16 tablet
+    grid imprints on the core. Audio is scheduled at absolute
+    `barStart + phase * step` values with an 80-100 ms first-bar cushion, a
+    persistent bar origin, and soft drift resync; ambient chimes yield to the
+    active score while the heartbeat remains.
+32. **Bounded client craft.** No CDN, font, audio file, text input, service
+    worker, local world simulation, or sandbox cheat returned. The single file
+    remains below 160 KiB; the size, seam, external-resource, text-chat and
+    per-seat damping guards remain part of `make check`.

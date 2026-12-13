@@ -78,3 +78,6 @@ circle:
   bridge_gain: 0.10
   max_notes_per_seat_per_window: 8
   max_glyphs_per_seat_per_window: 1
+  draft_full_trust: 0.60
+  draft_rhythm_trust: 0.35
+  stage_max_updates_per_window: 32
