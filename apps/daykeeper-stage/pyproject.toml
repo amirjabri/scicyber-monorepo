@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "daykeeper-stage"
+version = "0.1.0"
+description = "Tier 3: native Vega 64 Vulkan 4K TV visual engine for Daykeeper World"
+requires-python = ">=3.11"
+dependencies = [
+    "wgpu>=0.33",
+    "rendercanvas>=2.6",
+    "glfw>=2.6",
+    "numpy>=1.26",
+    "websockets>=12",
+]
+
+[project.optional-dependencies]
+audio = ["sounddevice>=0.5"]
+
+[project.scripts]
+daykeeper-stage = "daykeeper_stage.__main__:main"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+"daykeeper_stage.shaders" = ["*.wgsl"]

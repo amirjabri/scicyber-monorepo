@@ -464,3 +464,53 @@ surplus settles at `0.3571` (= `0.10 / 0.28`). A biome seeded at `eco 0.20`,
     Reverb/Drone, StageRenderer, TelemetryDrawer, SynthEngine,
     TabletOverlay/App and the transport classes, with every test anchor
     indentation preserved.
+
+### M5.6 implementation notes (native Vega 64 Vulkan stage)
+
+45. **Read-only observer transport.** `apps/daykeeper-stage` joins with the M5.5
+    handshake `{"t":"join","v":1,"name":"Hearth-Vulkan","observer":true}` and
+    never sends `seat_token`, `note`, `stage`, `glyph` or `reset`. `net.py`
+    ingests `welcome`/`state`/`note`/`glyph`/`tablet`, **hard-drops every
+    `draft` frame**, and tracks decaying rising-edge flashes for
+    `memes.covenants` (`covenant_bloom`) and autonomous Seat 6
+    (`trickster_pulse`). The latest `16×16 ancestor.grid` is stored verbatim.
+46. **Uniform and plane layout.** `StageUniforms` is seven `vec4<f32>` (exactly
+    112 bytes, 16-byte std140) shared by all passes. `score_steps` is 56 vec4
+    rows `[seat, phase, stone, weight]`; `trust_mat` is 49 row-major floats
+    (from the symmetrized circle edges); `seats_buf` is 8 vec4 rows
+    `[connected, valley_id, active_or_notes, is_auto_trickster]` for seats 0..6
+    with slot 7 reserved for `weakest_cut`; `ancestor_tex` is a 16×16 `r8unorm`
+    byte-verbatim, un-folded ROM (integer-coordinate `textureLoad`, decoded with
+    `u32(round(v*255))`).
+47. **Four passes.** Pass 1 dispatches `kene_step` `(8,8,1)` over 1024×1024
+    ping-pong `rgba16float` with the CFL stencil `2*0.2 + 2*0.2 + 4*0.05 = 1.0`
+    (startup `R=1.0` plus a centre `G=0.5` ring, per-beat score seeding) and
+    `spore_step` `(64,1,1)` advecting `--spores` particles along `grad(V)`,
+    `trust_mat` peer currents and the shacapa/sub FFT impulses. Pass 2 is a
+    hoisted-rotation tetrahedral KIFS raymarch with a dihedral fold per step,
+    continuous `d_eff` depth, regime motion, a 2-tap `textureSampleLevel` clash
+    prism, and the live kené corridors projected onto the walls. Pass 3 adds
+    velocity-stretched spore quads, the horizon ring, seat orbs, the purple
+    Seat-6 Trickster diamond and the `weakest_cut` arc. Pass 4 runs half-res
+    Kawase bright/blur and ACES onto the surface; an `SRGB` pipeline constant
+    (1.0 on `*-srgb`, else 0.0) guarantees `pow(col, 1/2.2)` is applied once.
+    The internal HDR target is `--render-scale` (default 0.67) of the physical
+    size, then composed to native 4K.
+48. **1-to-1 icaro FFT.** `audio_fft.py` maps the monitor to the M5.5b DSP:
+    `fft_sub 35–90 Hz` (heartbeat/theta), `fft_low 90–400 Hz` (valley drones),
+    `fft_vocal 400–2400 Hz` (formants) and `fft_shacapa 2400–8000 Hz` (leaf
+    rattle). `auto` resolves the default sink with `pactl get-default-sink` +
+    `.monitor`, else scans `sounddevice.query_devices()` for a monitor input;
+    without PortAudio/numpy it returns deterministic beat-clock envelopes.
+49. **Packaging, CLI and gates.** `pyproject.toml` declares `wgpu>=0.33`
+    (0.33.0), `rendercanvas`, `glfw`, `numpy`, `websockets`, an `[audio]`
+    extra (`sounddevice`) and the `daykeeper-stage` script. WGSL ships as
+    package data under `daykeeper_stage.shaders` and loads only through
+    `importlib.resources.files`. `make install-stage`, `make stage` and
+    `make run-hearth` (Ctrl-C-safe server + browser + fullscreen stage) are the
+    Vega 64 path. Fullscreen is a guarded GLFW `set_window_monitor` on the
+    rendercanvas window with a maximized fallback (rendercanvas 3.x exposes no
+    public fullscreen API); `F11` toggles and `Escape` closes. Tests:
+    **532 passed + 1 skipped** (the headless WGSL suite skips without
+    `wgpu`/adapter), `ruff` and `mypy packages apps` clean, and the browser
+    client is untouched at **158,559 bytes**.

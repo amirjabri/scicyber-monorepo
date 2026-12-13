@@ -8,6 +8,7 @@ Daykeeper World and The Singing Circle: a four-tier neuro-symbolic simulacrum.
 | 1 | `packages/scicyber` | `glyphlang` |
 | 2 | `packages/shamanic-engine` | `glyphlang`, `scicyber`, `PyYAML` |
 | 3 | `apps/daykeeper-world` | all three, `fastapi`, `uvicorn` |
+| 3 | `apps/daykeeper-stage` | the wire contract, `wgpu`, `rendercanvas`, `numpy` |
 
 ## First run
 
@@ -79,15 +80,52 @@ grace. Phones: headphones are recommended (the client shows a subtle
 headphone/silent-switch pictogram), and Add to Home Screen gives the fullscreen
 PWA shell from `manifest.json`.
 
+## Native TV stage (M5.6, Vega 64)
+
+`apps/daykeeper-stage` is an installable Tier 3 Python stage: `wgpu-py` on Mesa
+RADV Vulkan, four GPU passes (kené Gray-Scott + spores, HDR KIFS raymarch,
+additive ritual overlay, Kawase/ACES composite) at a `0.67` internal render
+scale upscaled to native 4K. It joins the room as a zero-seat observer
+(`observer: true`), never sends a mutating frame, and derives its four FFT bands
+from the PipeWire monitor so the TV visuals match the phones' *icaro* audio.
+
+Ubuntu/Debian (AMD Vega 64):
+
+```bash
+sudo apt install mesa-vulkan-drivers libglfw3 libportaudio2 pulseaudio-utils
+make install-stage          # adds apps/daykeeper-stage[audio] to .venv
+make run-hearth             # LAN server + browser hearth + fullscreen stage
+# or, with `make run-server` already running:
+make stage
+```
+
+Arch:
+
+```bash
+sudo pacman -S mesa vulkan-radeon glfw portaudio pipewire-pulse
+```
+
+The stage selects the high-performance adapter, supports `--fullscreen`,
+`F11` (toggle), `Escape` (quit), `--spores 262144`, `--render-scale 0.67`,
+`--audio-device auto` and `--demo` for an offline synthetic state. `auto`
+resolves the default PipeWire/Pulse sink via `pactl get-default-sink`
+(``<sink>.monitor``) or a `monitor` entry in `sounddevice.query_devices()`, and
+falls back to deterministic beat-clock envelopes when no monitor exists. `make
+run-hearth` traps Ctrl-C and tears the server and stage down together. The
+swapchain format is detected: `*-srgb` surfaces skip the shader gamma, linear
+surfaces apply `pow(col, 1/2.2)` once. If `wgpu`/`rendercanvas` are absent the
+CLI exits with an install hint instead of a traceback.
+
 For a remote friends' night, expose the hub with a tunnel such as
 `cloudflared tunnel --url http://127.0.0.1:8000`; the client upgrades to
 `wss://` automatically. Do not expose the bare LAN server publicly: the M5 hub
 intentionally has no accounts or TLS.
 
-`make check` covers **510 tests** (M4's 403 plus the M5/M5.1/M5.2 static
+`make check` covers **532 tests** (M4's 403 plus the M5/M5.1/M5.2 static
 client audit, asset-loader, static-route, live-room fan-out and reconnect
-guards, plus the M5.3 staged loop, M5.4 sensory integration and M5.5 Hearth
-observer/stage-mode guards). M5.4 adds the additive wire-v1 `state.memes`
+guards, plus the M5.3 staged loop, M5.4 sensory integration, M5.5 Hearth
+observer/stage-mode guards and the M5.6 stage suites; the headless WGSL suite
+skips cleanly without `wgpu`/an adapter). M5.4 adds the additive wire-v1 `state.memes`
 telemetry (meme clash/harmony driving fractal phase-splitting, micro-detune,
 warmth and covenant phase-lock bloom), the config-driven autonomous Seat-6
 Trickster, and `state.ancestor` (the latest sealed Clay Tablet drawn as the
@@ -98,7 +136,10 @@ client is **158,559 bytes**, leaving 5,281 bytes free under the 160 KiB cap. The
 M5.5b *icaro* DSP adds a `masterComp` headroom bus, scale-agnostic Just
 Intonation (`stoneHz`), a shared noise-buffer shacapa rattle, vowel-formant
 River-Clay voices with a shared 5.2 Hz vibrato, and a beat-locked theta drone LFO
-that is hard-gated off in Controller/Muted modes. The server serializes join/leave/reconnect
+that is hard-gated off in Controller/Muted modes. M5.6 adds the installable
+`apps/daykeeper-stage` native Vega 64 Vulkan engine (observer-only, four GPU
+passes, PipeWire FFT tuned to those same icaro bands); see the stage section
+above. The server serializes join/leave/reconnect
 fan-out and protects a reconnected seat from its old socket finalizer. The make
 targets use the module-level ASGI app (`daykeeper_world.server:app`). The package
 declares `websockets>=12`: base Uvicorn serves HTTP without it but rejects live
