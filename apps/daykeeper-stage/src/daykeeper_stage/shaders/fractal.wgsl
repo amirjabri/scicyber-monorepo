@@ -98,9 +98,8 @@ fn fs_main(in: VOut) -> @location(0) vec4<f32> {
     let ancestor_lit = select(0.0, 0.25, u.u3.w > 0.5 && (ancestor_byte % 3u) == 0u);
     let base = vec3<f32>(0.03, 0.05, 0.08);
     let wall = vec3<f32>(0.35, 0.22, 0.18) * (0.4 + corridor_a) + prism * 0.5;
-    let seat_glow = seats[0].x * 0.0;
     let haze = vec3<f32>(0.12, 0.16, 0.32) * clamp(t / 8.0, 0.0, 1.0);
-    var color = base + wall * hit + haze + vec3<f32>(ancestor_lit) + seat_glow;
+    var color = base + wall * hit + haze + vec3<f32>(ancestor_lit);
     color = color * (1.0 + twist * 0.1);
     return vec4<f32>(color, 1.0);
 }

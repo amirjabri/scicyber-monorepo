@@ -86,8 +86,14 @@ def test_bad_frames_raise_named_codes() -> None:
         _decode({"t": "note", "stone": 1, "phase": 16})
     assert phase.value.code is ErrorCode.BAD_NOTE
     with pytest.raises(WireError) as tone:
-        _decode({"t": "glyph", "intent": "offer_feast", "tones": [True]})
+        _decode({"t": "glyph", "intent": "offer_feast", "tones": [True, 1, 2, 3]})
     assert tone.value.code is ErrorCode.BAD_GLYPH
+    with pytest.raises(WireError) as too_few:
+        _decode({"t": "glyph", "intent": "offer_feast", "tones": [0, 1, 2]})
+    assert too_few.value.code is ErrorCode.BAD_GLYPH
+    with pytest.raises(WireError) as out_of_range:
+        _decode({"t": "glyph", "intent": "offer_feast", "tones": [0, 1, 2, 9]})
+    assert out_of_range.value.code is ErrorCode.BAD_GLYPH
     with pytest.raises(WireError) as version:
         _decode({"t": "join", "name": "Uma", "v": 2})
     assert version.value.code is ErrorCode.BAD_JOIN

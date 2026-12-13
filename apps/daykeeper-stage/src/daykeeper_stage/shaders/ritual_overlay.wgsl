@@ -61,24 +61,22 @@ fn orb(uv: vec2<f32>, center: vec2<f32>, radius: f32) -> f32 {
     return 1.0 - smoothstep(radius * 0.4, radius, distance(uv, center));
 }
 
-fn segment(uv: vec2<f32>, a: vec2<f32>, b: vec2<f32>) -> f32 {
-    let pa = uv - a;
-    let ba = b - a;
-    let h = clamp(dot(pa, ba) / max(1e-5, dot(ba, ba)), 0.0, 1.0);
-    return distance(pa, ba * h);
+fn seat_point(index: f32) -> vec2<f32> {
+    let angle = -1.5707963 + index * 0.8976 + u.u0.x * 0.02;
+    return vec2<f32>(cos(angle), sin(angle)) * 0.78;
 }
 
 @fragment
 fn full_fs(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
-    let uv = vec2<f32>(frag.x / u.u0.z, frag.y / u.u0.w) * 2.0 - 1.0;
+    let hdr_dims = max(u.u0.zw * u.u6.w, vec2<f32>(1.0, 1.0));
+    let uv = vec2<f32>(frag.x / hdr_dims.x, frag.y / hdr_dims.y) * 2.0 - 1.0;
     let aspect = u.u0.z / max(1.0, u.u0.w);
     let p = uv * vec2<f32>(aspect, 1.0);
     var color = vec3<f32>(0.0);
     let ring = abs(length(p) - 0.78);
     color = color + vec3<f32>(0.16, 0.22, 0.3) * (1.0 - smoothstep(0.0, 0.01, ring));
     for (var seat = 0; seat < 7; seat = seat + 1) {
-        let angle = -1.5707963 + f32(seat) * 0.8976 + u.u0.x * 0.02;
-        let center = vec2<f32>(cos(angle), sin(angle)) * 0.78;
+        let center = seat_point(f32(seat));
         let palette_id = seats[seat].y;
         let connected = seats[seat].x;
         color = color + palette(palette_id) * orb(p, center, 0.035) * (0.25 + 0.5 * connected);
@@ -86,9 +84,16 @@ fn full_fs(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
     let trickster = vec2<f32>(cos(0.5), sin(0.5)) * 0.78;
     let diamond = abs(p.x - trickster.x) + abs(p.y - trickster.y);
     color = color + vec3<f32>(0.66, 0.46, 1.0) * (1.0 - smoothstep(0.0, 0.05, diamond)) * (0.4 + u.u6.x);
-    let left = vec2<f32>(seats[7].x, seats[7].y);
-    let right = vec2<f32>(seats[7].x, seats[7].y);
-    let arc = segment(p, left * 0.0 + vec2<f32>(-0.4, 0.0), right * 0.0 + vec2<f32>(0.4, 0.0));
-    color = color + vec3<f32>(0.8, 0.55, 0.2) * (1.0 - smoothstep(0.0, 0.02, arc)) * seats[7].z;
+    let valid = step(0.0, seats[7].x) * step(0.0, seats[7].y);
+    let a = seat_point(seats[7].x);
+    let b = seat_point(seats[7].y);
+    let mid = (a + b) * 0.5 + vec2<f32>(-(b.y - a.y), b.x - a.x) * 0.22;
+    var arc = 9.0;
+    for (var step_index = 0; step_index < 8; step_index = step_index + 1) {
+        let t = f32(step_index) / 7.0;
+        let q = mix(mix(a, mid, t), mix(mid, b, t), t);
+        arc = min(arc, distance(p, q));
+    }
+    color = color + vec3<f32>(0.8, 0.55, 0.2) * (1.0 - smoothstep(0.0, 0.02, arc)) * seats[7].z * valid;
     return vec4<f32>(color, 1.0);
 }

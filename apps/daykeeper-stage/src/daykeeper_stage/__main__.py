@@ -134,6 +134,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             file=sys.stderr,
         )
         return 2
+    except Exception as exc:  # noqa: BLE001 - TV startup must not traceback
+        print(f"daykeeper-stage: {exc}", file=sys.stderr)
+        return 1
     finally:
         source.close()
 

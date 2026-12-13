@@ -24,6 +24,8 @@ TAU = math.pi * 2.0
 def fallback_levels(beat_phase: float) -> tuple[float, float, float, float]:
     """A deterministic beat-clock envelope used when no monitor is available."""
     phase = float(beat_phase)
+    if not math.isfinite(phase):
+        phase = 0.0
     b = (phase % 16.0) / 16.0
     sub = 0.5 + 0.5 * math.sin(TAU * 2.0 * b)
     low = 0.5 + 0.5 * math.sin(TAU * b)

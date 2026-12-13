@@ -102,7 +102,7 @@ make stage
 Arch:
 
 ```bash
-sudo pacman -S mesa vulkan-radeon glfw portaudio pipewire-pulse
+sudo pacman -S mesa vulkan-radeon glfw portaudio pipewire-pulse libpulse
 ```
 
 The stage selects the high-performance adapter, supports `--fullscreen`,
@@ -121,7 +121,7 @@ For a remote friends' night, expose the hub with a tunnel such as
 `wss://` automatically. Do not expose the bare LAN server publicly: the M5 hub
 intentionally has no accounts or TLS.
 
-`make check` covers **532 tests** (M4's 403 plus the M5/M5.1/M5.2 static
+`make check` covers **538 tests** (M4's 403 plus the M5/M5.1/M5.2 static
 client audit, asset-loader, static-route, live-room fan-out and reconnect
 guards, plus the M5.3 staged loop, M5.4 sensory integration, M5.5 Hearth
 observer/stage-mode guards and the M5.6 stage suites; the headless WGSL suite
@@ -132,7 +132,7 @@ Trickster, and `state.ancestor` (the latest sealed Clay Tablet drawn as the
 deepest-octave watermark with *Wayeb'* shimmer). M5.5 adds the optional
 `join.observer` handshake, player-only draft fan-out, the `observer_readonly`
 guard, `state.stage_present`, wide-display stage mode and Controller Audio; the
-client is **158,559 bytes**, leaving 5,281 bytes free under the 160 KiB cap. The
+client is **158,616 bytes**, leaving 5,224 bytes free under the 160 KiB cap. The
 M5.5b *icaro* DSP adds a `masterComp` headroom bus, scale-agnostic Just
 Intonation (`stoneHz`), a shared noise-buffer shacapa rattle, vowel-formant
 River-Clay voices with a shared 5.2 Hz vibrato, and a beat-locked theta drone LFO

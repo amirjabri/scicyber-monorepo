@@ -678,6 +678,7 @@ def test_m55b_vocal_formants_and_theta_anti_leak() -> None:
         "vg.connect(tri.detune);",
         "this.vib.disconnect(vg)",
         "this.vib.disconnect(voice.vib);",
+        "this.stoneHz(i)*0.5",
         "isLocal, when);",
     ):
         assert marker in text, marker

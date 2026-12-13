@@ -186,17 +186,21 @@ def decode_client_message(
     if kind == "glyph":
         intent = _require_str(payload.get("intent"), "intent", limit=64)
         target = _optional_str(payload.get("target"), "target", limit=32)
+        attached = _optional_str(
+            payload.get("attached_tablet_hash"), "attached_tablet_hash", limit=64
+        )
         raw_tones = payload.get("tones")
         if not isinstance(raw_tones, list) or not raw_tones:
             raise _fail(ErrorCode.BAD_GLYPH, "tones must be a non-empty list")
+        if not 4 <= len(raw_tones) <= 8:
+            raise _fail(ErrorCode.BAD_GLYPH, "tones must contain 4 to 8 entries")
         tones: list[int] = []
         for tone in raw_tones:
             if isinstance(tone, bool) or not isinstance(tone, int):
                 raise _fail(ErrorCode.BAD_GLYPH, "tones must be integers")
+            if not 0 <= int(tone) <= 4:
+                raise _fail(ErrorCode.BAD_GLYPH, "tones must be in 0..4")
             tones.append(int(tone))
-        attached = _optional_str(
-            payload.get("attached_tablet_hash"), "attached_tablet_hash", limit=64
-        )
         return Glyph(
             intent=canonical_intent(intent),
             target=target,

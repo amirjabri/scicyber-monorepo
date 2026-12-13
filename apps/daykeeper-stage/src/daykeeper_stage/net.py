@@ -275,7 +275,7 @@ class ObserverClient:
             score=tuple(score),
             edges=tuple(edges),
             weakest_cut=weakest_cut,
-            ancestor=ancestor if ancestor is not None else current.ancestor,
+            ancestor=ancestor,
             tablet_hash=current.tablet_hash,
             covenant_at=covenant_at,
             trickster_at=trickster_at,
@@ -335,7 +335,8 @@ class ObserverClient:
         thread = self._thread
         if thread is not None and thread.is_alive():
             thread.join(timeout=1.0)
-        self._thread = None
+        if thread is None or not thread.is_alive():
+            self._thread = None
         with self._lock:
             self._view = replace(self._view, connected=False)
 

@@ -165,7 +165,9 @@ def build_pipelines(device: Any, target_format: str) -> dict[str, Any]:
     def compute_pipeline(layout: Any, entry: str) -> Any:
         return device.create_compute_pipeline(
             layout=layout,
-            compute=wgpu.ComputeState(module=modules["kene_sim"], entry_point=entry),
+            compute=wgpu.ProgrammableStage(
+                module=modules["kene_sim"], entry_point=entry
+            ),
         )
 
     def render_pipeline(
@@ -195,10 +197,12 @@ def build_pipelines(device: Any, target_format: str) -> dict[str, Any]:
             layout=layout,
             vertex=wgpu.VertexState(module=modules[module], entry_point=vs),
             fragment=wgpu.FragmentState(
-                module=modules[module], entry_point=fs, targets=[target]
+                module=modules[module],
+                entry_point=fs,
+                targets=[target],
+                constants=constants or {},
             ),
             primitive={"topology": "triangle-list"},
-            constants=constants or {},
         )
 
     kene_pl = pipeline_layout(kene_layout)
@@ -243,11 +247,17 @@ def build_pipelines(device: Any, target_format: str) -> dict[str, Any]:
 class KeneSim:
     """Ping-pong kené textures plus a spore storage buffer and headless readback."""
 
-    def __init__(self, device: Any, size: int = SIM_SIZE, spores: int = DEFAULT_SPORES) -> None:
+    def __init__(
+        self,
+        device: Any,
+        size: int = SIM_SIZE,
+        spores: int = DEFAULT_SPORES,
+        target_format: str = HDR_FORMAT,
+    ) -> None:
         self.device = device
-        self.size = max(8, int(size))
+        self.size = ((max(8, int(size)) + 31) // 32) * 32
         self.spores = max(1, int(spores))
-        self.pipelines = build_pipelines(device, HDR_FORMAT)
+        self.pipelines = build_pipelines(device, target_format)
         texture_usage = (
             wgpu.TextureUsage.TEXTURE_BINDING
             | wgpu.TextureUsage.STORAGE_BINDING
@@ -268,7 +278,11 @@ class KeneSim:
         self.spore_bufs = [
             device.create_buffer(size=self.spores * 16, usage=buffer_usage) for _ in range(2)
         ]
-        map_usage = wgpu.BufferUsage.MAP_READ | wgpu.BufferUsage.COPY_DST
+        map_usage = (
+            wgpu.BufferUsage.MAP_READ
+            | wgpu.BufferUsage.COPY_DST
+            | wgpu.BufferUsage.COPY_SRC
+        )
         self.spore_staging = device.create_buffer(size=self.spores * 16, usage=map_usage)
         self.kene_stride = ((self.size * 8 + 255) // 256) * 256
         self.kene_staging = device.create_buffer(
@@ -301,12 +315,22 @@ class KeneSim:
         self.index = 0
         self.spore_index = 0
 
-    def step(self, uniforms: bytes, score: bytes, beat: int = 0) -> None:
+    def step(
+        self,
+        uniforms: bytes,
+        score: bytes,
+        beat: int = 0,
+        trust: bytes | None = None,
+    ) -> None:
         """Advance one kené step and one spore step and swap the ping-pong."""
         source = self.index
         target = 1 - source
-        self.device.queue.write_buffer(self.uniform_buf, 0, uniforms[:STAGE_UNIFORM_BYTES])
+        self.device.queue.write_buffer(
+            self.uniform_buf, 0, uniforms[:STAGE_UNIFORM_BYTES]
+        )
         self.device.queue.write_buffer(self.score_buf, 0, score[:896])
+        if trust is not None:
+            self.device.queue.write_buffer(self.trust_buf, 0, trust[:196])
         kene_bind = self.device.create_bind_group(
             layout=self.pipelines["kene_layout"],
             entries=[
@@ -337,7 +361,8 @@ class KeneSim:
         kene_pass = encoder.begin_compute_pass()
         kene_pass.set_pipeline(self.pipelines["kene"])
         kene_pass.set_bind_group(0, kene_bind)
-        kene_pass.dispatch_workgroups(max(1, self.size // 8), max(1, self.size // 8), 1)
+        groups = max(1, (self.size + 7) // 8)
+        kene_pass.dispatch_workgroups(groups, groups, 1)
         kene_pass.end()
         spore_pass = encoder.begin_compute_pass()
         spore_pass.set_pipeline(self.pipelines["spore"])
@@ -389,14 +414,21 @@ class StageRenderer:
     """The live rendercanvas loop: pack, simulate, raymarch, overlay, bloom."""
 
     def __init__(
-        self, device: Any, context: Any, source: Any, *, spores: int, scale: float
+        self,
+        device: Any,
+        context: Any,
+        source: Any,
+        *,
+        spores: int,
+        scale: float,
+        target_format: str,
     ) -> None:
         self.device = device
         self.context = context
         self.source = source
         self.scale = max(0.25, min(1.0, float(scale)))
         self.packer = StagePacker()
-        self.sim = KeneSim(device, SIM_SIZE, spores)
+        self.sim = KeneSim(device, SIM_SIZE, spores, target_format=target_format)
         self.sim.seed()
         self.audio = AudioFFT()
         self.audio.start()
@@ -463,8 +495,8 @@ class StageRenderer:
             fft,
             time_s=self.elapsed,
             dt=dt,
-            width=float(width),
-            height=float(height),
+            width=float(surface_w),
+            height=float(surface_h),
             render_scale=self.scale,
             zoom_phase=(self.elapsed * 0.03) % 1.0,
             beat_phase=beat_phase,
@@ -481,7 +513,12 @@ class StageRenderer:
             {"bytes_per_row": 16, "rows_per_image": 16},
             (ANCESTOR_SIZE, ANCESTOR_SIZE, 1),
         )
-        self.sim.step(packed.uniforms, packed.score_steps, int(beat_phase))
+        self.sim.step(
+            packed.uniforms,
+            packed.score_steps,
+            int(beat_phase),
+            trust=packed.trust_mat,
+        )
         fractal_bind = device.create_bind_group(
             layout=self.pipelines["fractal_layout"],
             entries=[
@@ -504,8 +541,39 @@ class StageRenderer:
                 ),
             ],
         )
-        bloom_bind = device.create_bind_group(
-            layout=self.pipelines["bloom_layout"],
+        layout = self.pipelines["bloom_layout"]
+        bright_bind = device.create_bind_group(
+            layout=layout,
+            entries=[
+                wgpu.BindGroupEntry(binding=0, resource=self.uniform_buf),
+                wgpu.BindGroupEntry(binding=1, resource=self.hdr_view),
+                wgpu.BindGroupEntry(binding=2, resource=self.hdr_view),
+                wgpu.BindGroupEntry(binding=3, resource=self.hdr_view),
+                wgpu.BindGroupEntry(binding=4, resource=self.sampler),
+            ],
+        )
+        blur_bind = device.create_bind_group(
+            layout=layout,
+            entries=[
+                wgpu.BindGroupEntry(binding=0, resource=self.uniform_buf),
+                wgpu.BindGroupEntry(binding=1, resource=self.hdr_view),
+                wgpu.BindGroupEntry(binding=2, resource=self.bloom_a_view),
+                wgpu.BindGroupEntry(binding=3, resource=self.hdr_view),
+                wgpu.BindGroupEntry(binding=4, resource=self.sampler),
+            ],
+        )
+        blur2_bind = device.create_bind_group(
+            layout=layout,
+            entries=[
+                wgpu.BindGroupEntry(binding=0, resource=self.uniform_buf),
+                wgpu.BindGroupEntry(binding=1, resource=self.hdr_view),
+                wgpu.BindGroupEntry(binding=2, resource=self.bloom_b_view),
+                wgpu.BindGroupEntry(binding=3, resource=self.hdr_view),
+                wgpu.BindGroupEntry(binding=4, resource=self.sampler),
+            ],
+        )
+        composite_bind = device.create_bind_group(
+            layout=layout,
             entries=[
                 wgpu.BindGroupEntry(binding=0, resource=self.uniform_buf),
                 wgpu.BindGroupEntry(binding=1, resource=self.hdr_view),
@@ -556,7 +624,7 @@ class StageRenderer:
             ]
         )
         bright.set_pipeline(self.pipelines["bright"])
-        bright.set_bind_group(0, bloom_bind)
+        bright.set_bind_group(0, bright_bind)
         bright.draw(3)
         bright.end()
         blur = encoder.begin_render_pass(
@@ -570,9 +638,23 @@ class StageRenderer:
             ]
         )
         blur.set_pipeline(self.pipelines["blur"])
-        blur.set_bind_group(0, bloom_bind)
+        blur.set_bind_group(0, blur_bind)
         blur.draw(3)
         blur.end()
+        blur2 = encoder.begin_render_pass(
+            color_attachments=[
+                {
+                    "view": self.bloom_a_view,
+                    "clear_value": (0.0, 0.0, 0.0, 1.0),
+                    "load_op": wgpu.LoadOp.clear,
+                    "store_op": wgpu.StoreOp.store,
+                }
+            ]
+        )
+        blur2.set_pipeline(self.pipelines["blur"])
+        blur2.set_bind_group(0, blur2_bind)
+        blur2.draw(3)
+        blur2.end()
         composite = encoder.begin_render_pass(
             color_attachments=[
                 {
@@ -584,7 +666,7 @@ class StageRenderer:
             ]
         )
         composite.set_pipeline(self.pipelines["composite"])
-        composite.set_bind_group(0, bloom_bind)
+        composite.set_bind_group(0, composite_bind)
         composite.draw(3)
         composite.end()
         device.queue.submit([encoder.finish()])
@@ -648,6 +730,7 @@ def run_stage(args: Any, source: Any) -> int:
         source,
         spores=max(1, int(args.spores)),
         scale=float(args.render_scale),
+        target_format=target_format,
     )
 
     def on_key(event: dict[str, Any]) -> None:

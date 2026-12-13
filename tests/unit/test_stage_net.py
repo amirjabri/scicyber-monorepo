@@ -124,6 +124,15 @@ def test_tablet_grid_and_ancestor_are_read_verbatim() -> None:
     assert view.ancestor[1][2] == 18
 
 
+def test_state_ancestor_null_clears_a_stale_rom() -> None:
+    client = ObserverClient("ws://x")
+    grid = [[1 for _ in range(16)] for _ in range(16)]
+    client.ingest(_state(ancestor={"generation": 2, "digest": "hash", "motif": [], "grid": grid}))
+    assert client.snapshot().ancestor is not None
+    client.ingest(_state(ancestor=None))
+    assert client.snapshot().ancestor is None
+
+
 def test_unknown_frames_and_bye_are_safe() -> None:
     client = ObserverClient("ws://x")
     client.ingest({"t": "nonsense"})

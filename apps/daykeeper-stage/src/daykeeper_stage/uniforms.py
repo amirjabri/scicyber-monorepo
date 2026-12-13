@@ -6,6 +6,7 @@ aligned std140), shared by all four WGSL passes.
 
 from __future__ import annotations
 
+import math
 import struct
 import time
 from collections.abc import Sequence
@@ -54,7 +55,10 @@ def _clamp01(value: float) -> float:
 
 
 def _fft4(values: Sequence[float]) -> tuple[float, float, float, float]:
-    levels = [max(0.0, min(1.0, float(value))) for value in values][:4]
+    levels = [
+        max(0.0, min(1.0, float(value))) if math.isfinite(float(value)) else 0.0
+        for value in values
+    ][:4]
     levels += [0.0] * (4 - len(levels))
     return (levels[0], levels[1], levels[2], levels[3])
 
@@ -118,6 +122,8 @@ class StagePacker:
         beat = float(view.beat % 16) if beat_phase is None else float(beat_phase)
         ancestor = view.ancestor
         has_ancestor = bool(ancestor) and len(ancestor or ()) == ANCESTOR_SIZE
+        if has_ancestor and ancestor is not None:
+            has_ancestor = all(len(row) == ANCESTOR_SIZE for row in ancestor)
         uniforms = StageUniforms(
             (float(time_s), float(dt), float(width), float(height)),
             (

@@ -22,8 +22,9 @@ fn vs_main(@builtin(vertex_index) index: u32) -> @builtin(position) vec4<f32> {
 
 @fragment
 fn bright_fs(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
-    let dims = vec2<f32>(textureDimensions(hdr_tex));
-    let uv = frag.xy / dims;
+    // Bright/blur targets are half of the internal HDR size, not of the surface.
+    let dims = u.u0.zw * u.u6.w * 0.5;
+    let uv = frag.xy / max(dims, vec2<f32>(1.0, 1.0));
     let color = textureSampleLevel(hdr_tex, linear_sampler, uv, 0.0).rgb;
     let luma = dot(color, vec3<f32>(0.2126, 0.7152, 0.0722));
     return vec4<f32>(color * smoothstep(0.7, 1.4, luma), 1.0);
@@ -31,8 +32,8 @@ fn bright_fs(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
 
 @fragment
 fn blur_fs(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
-    let dims = vec2<f32>(textureDimensions(bloom_a));
-    let uv = frag.xy / dims;
+    let dims = u.u0.zw * u.u6.w * 0.5;
+    let uv = frag.xy / max(dims, vec2<f32>(1.0, 1.0));
     let texel = 1.0 / dims;
     var color = textureSampleLevel(bloom_a, linear_sampler, uv, 0.0).rgb * 0.5;
     color = color + textureSampleLevel(bloom_a, linear_sampler, uv + vec2<f32>(texel.x, texel.y) * 2.0, 0.0).rgb * 0.125;
@@ -48,10 +49,9 @@ fn aces(color: vec3<f32>) -> vec3<f32> {
 
 @fragment
 fn composite_fs(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
-    let dims = vec2<f32>(textureDimensions(hdr_tex));
-    let uv = frag.xy / dims;
+    let uv = frag.xy / max(u.u0.zw, vec2<f32>(1.0, 1.0));
     let hdr = textureSampleLevel(hdr_tex, linear_sampler, uv, 0.0).rgb;
-    let bloom = textureSampleLevel(bloom_b, linear_sampler, uv, 0.0).rgb;
+    let bloom = textureSampleLevel(bloom_a, linear_sampler, uv, 0.0).rgb;
     var color = hdr + bloom * (0.6 + 0.4 * u.u2.y);
     let centered = uv * 2.0 - 1.0;
     let vignette = 1.0 - 0.35 * dot(centered, centered);

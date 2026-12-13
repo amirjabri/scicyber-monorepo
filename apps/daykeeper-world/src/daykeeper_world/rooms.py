@@ -265,10 +265,20 @@ class RoomRegistry:
         self._session_factory = session_factory
         self.rooms: dict[str, Room] = {}
 
+    def _evict_idle(self) -> bool:
+        """Drop one never-joined room so a pre-join spam cannot grow forever."""
+        for key, candidate in list(self.rooms.items()):
+            if candidate.connected_count() == 0 and candidate.session is None:
+                del self.rooms[key]
+                return True
+        return False
+
     def get_or_create(self, room_id: str) -> Room:
         key = validate_room_id(room_id)
         room = self.rooms.get(key)
         if room is None:
+            if len(self.rooms) >= self.config.max_rooms and not self._evict_idle():
+                raise ValueError("room limit reached")
             room = Room(
                 key,
                 self.config,

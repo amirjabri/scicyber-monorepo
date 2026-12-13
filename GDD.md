@@ -458,8 +458,8 @@ surplus settles at `0.3571` (= `0.10 / 0.28`). A biome seeded at `eco 0.20`,
     (`thetaA`). `setController(true)` / `setMuted(true)` ramp both taps to
     `0` (`setTargetAtTime(0, now, 0.12)`), so Controller phones stay silent
     between local touches. The feature adds 4 static guards and lands the
-    client at **158,559 bytes** (2,766 bytes net over the 155,793 baseline,
-    under the untouched `<=159,500` gate), with 5,281 bytes free under 160 KiB;
+    client at **158,616 bytes** (2,823 bytes net over the 155,793 baseline,
+    under the untouched `<=159,500` gate), with 5,224 bytes free under 160 KiB;
     the measured reclamation is a level of JS body dedent in BeatSync,
     Reverb/Drone, StageRenderer, TelemetryDrawer, SynthEngine,
     TabletOverlay/App and the transport classes, with every test anchor
@@ -511,6 +511,6 @@ surplus settles at `0.3571` (= `0.10 / 0.28`). A biome seeded at `eco 0.20`,
     Vega 64 path. Fullscreen is a guarded GLFW `set_window_monitor` on the
     rendercanvas window with a maximized fallback (rendercanvas 3.x exposes no
     public fullscreen API); `F11` toggles and `Escape` closes. Tests:
-    **532 passed + 1 skipped** (the headless WGSL suite skips without
+    **538 passed + 1 skipped** (the headless WGSL suite skips without
     `wgpu`/adapter), `ruff` and `mypy packages apps` clean, and the browser
-    client is untouched at **158,559 bytes**.
+    client is untouched at **158,616 bytes**.

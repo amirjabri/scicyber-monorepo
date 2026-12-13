@@ -68,6 +68,25 @@ def test_capacity_one_rooms_hold_one_player() -> None:
     assert room.join("Kal", None, 0).reason == "room_full"
 
 
+def test_room_registry_evicts_idle_rooms_at_capacity() -> None:
+    config = ServerConfig(manual_clock=True, max_rooms=2, token_factory=_tokens())
+    registry = RoomRegistry(config, _factory)
+    assert registry.get_or_create("aaa").room_id == "aaa"
+    assert registry.get_or_create("bbb").room_id == "bbb"
+    assert registry.get_or_create("ccc").room_id == "ccc"
+    assert "aaa" not in registry.rooms
+    assert len(registry.rooms) == 2
+
+
+def test_room_registry_refuses_when_every_room_has_a_session() -> None:
+    config = ServerConfig(manual_clock=True, max_rooms=2, token_factory=_tokens())
+    registry = RoomRegistry(config, _factory)
+    registry.get_or_create("aaa").ensure_session()
+    registry.get_or_create("bbb").ensure_session()
+    with pytest.raises(ValueError, match="room limit"):
+        registry.get_or_create("ccc")
+
+
 def test_views_cover_all_seven_seats() -> None:
     room = _room()
     views = room.seat_views()

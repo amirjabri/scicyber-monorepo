@@ -43,8 +43,12 @@ fn kene_step(@builtin(global_invocation_id) gid: vec3<u32>) {
     let gg = c.g;
     var nr = rr + (0.16 * lap.r - rr * gg * gg + feed * (1.0 - rr));
     var ng = gg + (0.08 * lap.g + rr * gg * gg - kill * gg);
-    let beat = u32(floor(u.u3.x)) % u32(dims.y);
-    if (u32(p.y) == beat) { ng = ng + 0.05; }
+    let beat = floor(u.u3.x);
+    let seed = score_steps[(gid.x + gid.y * u32(dims.x)) % 56u];
+    if (seed.w > 0.0 && abs(seed.y - beat) < 0.5) {
+        let cell = u32(seed.z) * 13u + u32(seed.x) * 7u;
+        if ((gid.x + gid.y) % 17u == cell % 17u) { ng = ng + 0.05; }
+    }
     textureStore(kene_out, p, vec4<f32>(clamp(nr, 0.0, 1.0), clamp(ng, 0.0, 1.0), 0.0, 1.0));
 }
 

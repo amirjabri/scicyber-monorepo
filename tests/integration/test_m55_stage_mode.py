@@ -331,6 +331,20 @@ def test_observer_disconnect_clears_stage_present_without_losing_seats(
         assert client.app.state.hub.stage_present("leave") is False
 
 
+def test_failed_observer_broadcast_waits_for_the_socket_finalizer() -> None:
+    hub = RoomHub()
+
+    class DeadSocket:
+        async def send_json(self, _payload: object) -> None:
+            raise RuntimeError("closed")
+
+    dead = DeadSocket()
+    hub.register_observer("edge", dead)  # type: ignore[arg-type]
+    asyncio.run(hub.broadcast("edge", {"t": "state"}))
+    # The finalizer, not the broadcast failure path, owns the stage_present edge.
+    assert hub.stage_present("edge") is True
+
+
 def test_second_observer_release_keeps_stage_present_true() -> None:
     hub = RoomHub()
     first = SimpleNamespace()

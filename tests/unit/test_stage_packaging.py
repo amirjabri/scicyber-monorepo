@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from importlib.resources import files
+from pathlib import Path
 
 from daykeeper_stage import __version__
 from daykeeper_stage.__main__ import build_parser, demo_view
@@ -57,3 +58,32 @@ def test_demo_source_is_deterministic_and_cycles() -> None:
 
 def test_package_version() -> None:
     assert __version__ == "0.1.0"
+
+
+ROOT = Path(__file__).resolve().parents[2]
+STAGE = ROOT / "apps" / "daykeeper-stage" / "src" / "daykeeper_stage"
+
+
+def test_renderer_uses_the_wgpu_033_api_and_safe_staging() -> None:
+    text = (STAGE / "renderer.py").read_text(encoding="utf-8")
+    assert "wgpu.ProgrammableStage" in text
+    assert "wgpu.ComputeState" not in text
+    assert "constants=constants or {}" in text
+    assert "wgpu.BufferUsage.COPY_SRC" in text
+    assert "trust=packed.trust_mat" in text
+    assert "KeneSim(device, SIM_SIZE, spores, target_format=target_format)" in text
+    for marker in ("bright_bind", "blur_bind", "blur2_bind", "composite_bind"):
+        assert marker in text, marker
+
+
+def test_shaders_use_surface_uvs_and_live_planes() -> None:
+    bloom = (STAGE / "shaders" / "bloom_tonemap.wgsl").read_text(encoding="utf-8")
+    assert "u.u0.zw * u.u6.w * 0.5" in bloom
+    assert "textureSampleLevel(bloom_a" in bloom
+    kene = (STAGE / "shaders" / "kene_sim.wgsl").read_text(encoding="utf-8")
+    assert "score_steps[" in kene
+    overlay = (STAGE / "shaders" / "ritual_overlay.wgsl").read_text(encoding="utf-8")
+    assert "fn seat_point" in overlay and "let valid = step(0.0, seats[7].x)" in overlay
+    fractal = (STAGE / "shaders" / "fractal.wgsl").read_text(encoding="utf-8")
+    assert "textureSampleLevel(kene_tex" in fractal
+    assert "u32(round(textureLoad(ancestor" in fractal

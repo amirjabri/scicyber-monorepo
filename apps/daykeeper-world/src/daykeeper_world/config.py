@@ -69,6 +69,7 @@ class ServerConfig:
     wall_clock_fn: Callable[[], str] = utc_now_iso
     token_factory: Callable[[], str] | None = None
     sleep_fn: Callable[[float], Awaitable[None]] = default_sleep
+    max_rooms: int = 128
 
     def __post_init__(self) -> None:
         if not 1 <= int(self.capacity) <= 7:
@@ -83,6 +84,8 @@ class ServerConfig:
             raise ValueError("phase_tolerance_beats must be non-negative")
         if self.max_message_bytes < 64:
             raise ValueError("max_message_bytes must be at least 64")
+        if self.max_rooms < 1:
+            raise ValueError("max_rooms must be at least 1")
 
     @classmethod
     def from_env(cls) -> ServerConfig:
@@ -95,6 +98,7 @@ class ServerConfig:
                 os.environ.get("DAYKEEPER_ARCHIVE_PATH", str(cls.archive_path))
             ),
             capacity=int(os.environ.get("DAYKEEPER_CAPACITY", cls.capacity)),
+            max_rooms=int(os.environ.get("DAYKEEPER_MAX_ROOMS", cls.max_rooms)),
             web_dir=(
                 Path(os.environ["DAYKEEPER_WEB_DIR"])
                 if os.environ.get("DAYKEEPER_WEB_DIR")

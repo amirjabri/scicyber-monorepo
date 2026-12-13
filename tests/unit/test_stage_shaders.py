@@ -11,6 +11,8 @@ import math
 import pytest
 
 wgpu = pytest.importorskip("wgpu")
+pytest.importorskip("rendercanvas")
+pytest.importorskip("glfw")
 
 from daykeeper_stage import renderer
 

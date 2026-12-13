@@ -117,9 +117,10 @@ class RoomHub:
                 self.unregister(room_id, seat)
         if not observers:
             return
-        for key, socket in sorted(dict(self.observers.get(room_id, {})).items()):
-            if not await self.send(socket, payload):
-                self.unregister_observer(room_id, socket)
+        # Do not unregister a failed observer here: its socket finalizer owns
+        # ``_release_observer``, which fans out the ``stage_present`` false edge.
+        for socket in tuple(self.observers.get(room_id, {}).values()):
+            await self.send(socket, payload)
 
     async def broadcast_players(self, room_id: str, payload: dict[str, Any]) -> None:
         await self.broadcast(room_id, payload, observers=False)
