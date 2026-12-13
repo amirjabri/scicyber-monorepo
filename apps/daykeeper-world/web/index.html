@@ -436,98 +436,98 @@ return {
 
 
 class BeatSync {
-  constructor() {
-  this.beat = 0; this.window = 0; this.at = performance.now(); this.interval = 500;
-  this.lastSyncAt = this.at; this.lastBeat = 0; this.lastWindow = 0; this.synced = false;
+constructor() {
+this.beat = 0; this.window = 0; this.at = performance.now(); this.interval = 500;
+this.lastSyncAt = this.at; this.lastBeat = 0; this.lastWindow = 0; this.synced = false;
 }
-  apply(state, now = performance.now()) {
-  const beat = num(state && state.beat, 0);
-  const window = num(state && state.window, 0);
-  if (this.synced) {
+apply(state, now = performance.now()) {
+const beat = num(state && state.beat, 0);
+const window = num(state && state.window, 0);
+if (this.synced) {
     const elapsed = now - this.lastSyncAt;
     const advanced = (window - this.lastWindow) * 16 + (beat - this.lastBeat);
     if (advanced > 0 && elapsed > 0 && advanced <= 16) {
       const estimate = elapsed / advanced;
       if (estimate >= 250 && estimate <= 2000) this.interval = clamp(lerp(this.interval, estimate, 0.35), 250, 2000);
     }
-  }
-  const current = this.phase(now);
-  const target = ((beat % 16) + 16) % 16;
-  let delta = target - current;
-  while (delta > 8) delta -= 16;
-  while (delta < -8) delta += 16;
-  if (!this.synced || Math.abs(delta) > 2) { this.beat = target; this.at = now; }
-  else { this.beat = (current + delta * 0.25 + 16) % 16; this.at = now; }
-  this.window = window; this.lastSyncAt = now; this.lastBeat = beat; this.lastWindow = window; this.synced = true;
 }
-  phase(now = performance.now()) {
-  const dt = Math.max(0, now - this.at);
-  const value = (this.beat + dt / this.interval) % 16;
-  return value < 0 ? value + 16 : value;
+const current = this.phase(now);
+const target = ((beat % 16) + 16) % 16;
+let delta = target - current;
+while (delta > 8) delta -= 16;
+while (delta < -8) delta += 16;
+if (!this.synced || Math.abs(delta) > 2) { this.beat = target; this.at = now; }
+else { this.beat = (current + delta * 0.25 + 16) % 16; this.at = now; }
+this.window = window; this.lastSyncAt = now; this.lastBeat = beat; this.lastWindow = window; this.synced = true;
 }
-  integer(now = performance.now()) { return Math.floor(this.phase(now)); }
-  windowAt(now = performance.now()) {
-  const dt = Math.max(0, now - this.at);
-  return this.window + Math.floor((this.beat + dt / this.interval) / 16);
+phase(now = performance.now()) {
+const dt = Math.max(0, now - this.at);
+const value = (this.beat + dt / this.interval) % 16;
+return value < 0 ? value + 16 : value;
+}
+integer(now = performance.now()) { return Math.floor(this.phase(now)); }
+windowAt(now = performance.now()) {
+const dt = Math.max(0, now - this.at);
+return this.window + Math.floor((this.beat + dt / this.interval) / 16);
 }
 }
 class MeshTransport {
-  constructor() {
-  this.handlers = new Map(); this.mode = "abstract"; this.status = "idle";
-  this.seat = null; this.roomId = ""; this.name = ""; this.sent = 0; this.received = 0;
-  this.observer = false; this.lastError = null; this.diagnosticHandler = null;
+constructor() {
+this.handlers = new Map(); this.mode = "abstract"; this.status = "idle";
+this.seat = null; this.roomId = ""; this.name = ""; this.sent = 0; this.received = 0;
+this.observer = false; this.lastError = null; this.diagnosticHandler = null;
 }
-  on(type, handler) {
-  const set = this.handlers.get(type) || new Set();
-  set.add(handler); this.handlers.set(type, set);
-  return () => set.delete(handler);
+on(type, handler) {
+const set = this.handlers.get(type) || new Set();
+set.add(handler); this.handlers.set(type, set);
+return () => set.delete(handler);
 }
-  reportDiagnostic(type, error) {
-  this.lastError = error;
-  if (this.diagnosticHandler) {
+reportDiagnostic(type, error) {
+this.lastError = error;
+if (this.diagnosticHandler) {
     try { this.diagnosticHandler({ type, error }); } catch(_){}
-  } else if (console && console.error) {
+} else if (console && console.error) {
     console.error("MeshTransport handler failed", type, error);
-  }
 }
-  onDiagnostic(handler) { this.diagnosticHandler = handler; }
-  emit(type, payload) {
-  const set = this.handlers.get(type);
-  if (!set) return;
-  for (const handler of Array.from(set)) {
+}
+onDiagnostic(handler) { this.diagnosticHandler = handler; }
+emit(type, payload) {
+const set = this.handlers.get(type);
+if (!set) return;
+for (const handler of Array.from(set)) {
     try { handler(payload); }
     catch (error) { this.reportDiagnostic(type, error); }
-  }
 }
-  setStatus(status, detail) {
-  this.status = status;
-  this.emit("status", { mode: this.mode, status, detail: detail == null ? null : String(detail) });
 }
-  connect(_options) { throw new Error("MeshTransport.connect is abstract"); }
-  send(_frame) { return false; }
-  close(_reason) { this.setStatus("closed", _reason); }
+setStatus(status, detail) {
+this.status = status;
+this.emit("status", { mode: this.mode, status, detail: detail == null ? null : String(detail) });
+}
+connect(_options) { throw new Error("MeshTransport.connect is abstract"); }
+send(_frame) { return false; }
+close(_reason) { this.setStatus("closed", _reason); }
 }
 
 class WebSocketTransport extends MeshTransport {
-  constructor(options) {
-  super();
-  this.mode = "ws"; this.url = options.url || ""; this.roomId = options.roomId || "";
-  this.name = options.name || "Voice"; this.seatToken = options.seatToken || null;
-  this.observer = !!options.observer;
-  this.socket = null; this.joined = false; this.intentional = false;
-  this.reconnectAttempt = 0; this.reconnectTimer = null; this.pingTimer = null;
-  this.pingSentAt = null; this.maxAttempts = 10; this.latency = null;
+constructor(options) {
+super();
+this.mode = "ws"; this.url = options.url || ""; this.roomId = options.roomId || "";
+this.name = options.name || "Voice"; this.seatToken = options.seatToken || null;
+this.observer = !!options.observer;
+this.socket = null; this.joined = false; this.intentional = false;
+this.reconnectAttempt = 0; this.reconnectTimer = null; this.pingTimer = null;
+this.pingSentAt = null; this.maxAttempts = 10; this.latency = null;
 }
-  connect() {
-  if (!this.url) return false;
-  if (this.socket && (this.socket.readyState === 0 || this.socket.readyState === 1)) return true;
-  this.intentional = false;
-  this.setStatus("connecting");
-  let socket = null;
-  try { socket = new WebSocket(this.url); }
-  catch (_) { this.scheduleReconnect(); return false; }
-  this.socket = socket;
-  socket.onopen = () => {
+connect() {
+if (!this.url) return false;
+if (this.socket && (this.socket.readyState === 0 || this.socket.readyState === 1)) return true;
+this.intentional = false;
+this.setStatus("connecting");
+let socket = null;
+try { socket = new WebSocket(this.url); }
+catch (_) { this.scheduleReconnect(); return false; }
+this.socket = socket;
+socket.onopen = () => {
     if (this.socket !== socket) return;
     this.reconnectAttempt = 0;
     const join = { t: "join", v: PROTOCOL.wire_version, name: this.name };
@@ -538,8 +538,8 @@ class WebSocketTransport extends MeshTransport {
     }
     this.sendRaw(join);
     this.startPing();
-  };
-  socket.onmessage = (event) => {
+};
+socket.onmessage = (event) => {
     if (this.socket !== socket) return;
     let frame = null;
     try { frame = JSON.parse(event.data); } catch (_) { return; }
@@ -571,93 +571,93 @@ class WebSocketTransport extends MeshTransport {
       this.intentional = true; this.emit("frame", frame); return;
     }
     this.emit("frame", frame);
-  };
-  socket.onerror = () => { if (this.socket === socket) this.setStatus("error"); };
-  socket.onclose = () => {
+};
+socket.onerror = () => { if (this.socket === socket) this.setStatus("error"); };
+socket.onclose = () => {
     if (this.socket !== socket) return;
     this.socket = null; this.joined = false; this.stopTimers(); this.setStatus("closed");
     if (!this.intentional) this.scheduleReconnect();
-  };
-  return true;
+};
+return true;
 }
-  sendRaw(frame) {
-  const socket = this.socket;
-  if (!socket || socket.readyState !== 1) return false;
-  try { socket.send(JSON.stringify(frame)); this.sent += 1; return true; } catch (_) { return false; }
+sendRaw(frame) {
+const socket = this.socket;
+if (!socket || socket.readyState !== 1) return false;
+try { socket.send(JSON.stringify(frame)); this.sent += 1; return true; } catch (_) { return false; }
 }
-  send(frame) { if (!this.joined) return false; return this.sendRaw(frame); }
-  ping() { if (!this.joined) return; this.pingSentAt = performance.now(); this.sendRaw({ t: "ping" }); }
-  startPing() {
-  if (this.pingTimer !== null) clearInterval(this.pingTimer);
-  this.ping();
-  this.pingTimer = setInterval(() => this.ping(), 20000);
+send(frame) { if (!this.joined) return false; return this.sendRaw(frame); }
+ping() { if (!this.joined) return; this.pingSentAt = performance.now(); this.sendRaw({ t: "ping" }); }
+startPing() {
+if (this.pingTimer !== null) clearInterval(this.pingTimer);
+this.ping();
+this.pingTimer = setInterval(() => this.ping(), 20000);
 }
-  stopTimers() {
-  if (this.pingTimer !== null) { clearInterval(this.pingTimer); this.pingTimer = null; }
-  if (this.reconnectTimer !== null) { clearTimeout(this.reconnectTimer); this.reconnectTimer = null; }
-  this.pingSentAt = null;
+stopTimers() {
+if (this.pingTimer !== null) { clearInterval(this.pingTimer); this.pingTimer = null; }
+if (this.reconnectTimer !== null) { clearTimeout(this.reconnectTimer); this.reconnectTimer = null; }
+this.pingSentAt = null;
 }
-  scheduleReconnect() {
-  if (this.intentional || this.reconnectTimer !== null) return;
-  if (this.reconnectAttempt >= this.maxAttempts) { this.setStatus("solo", "retries exhausted"); return; }
-  const base = Math.min(30000, 500 * Math.pow(2, this.reconnectAttempt));
-  const jitter = 0.8 + Math.random() * 0.4;
-  const delay = round(base * jitter);
-  this.reconnectAttempt += 1;
-  this.setStatus("retrying", delay);
-  this.reconnectTimer = setTimeout(() => { this.reconnectTimer = null; this.connect(); }, delay);
+scheduleReconnect() {
+if (this.intentional || this.reconnectTimer !== null) return;
+if (this.reconnectAttempt >= this.maxAttempts) { this.setStatus("solo", "retries exhausted"); return; }
+const base = Math.min(30000, 500 * Math.pow(2, this.reconnectAttempt));
+const jitter = 0.8 + Math.random() * 0.4;
+const delay = round(base * jitter);
+this.reconnectAttempt += 1;
+this.setStatus("retrying", delay);
+this.reconnectTimer = setTimeout(() => { this.reconnectTimer = null; this.connect(); }, delay);
 }
-  wake() {
-  if (this.socket) return;
-  this.reconnectAttempt = 0;
-  if (this.reconnectTimer !== null) { clearTimeout(this.reconnectTimer); this.reconnectTimer = null; }
-  this.intentional = false;
-  this.connect();
+wake() {
+if (this.socket) return;
+this.reconnectAttempt = 0;
+if (this.reconnectTimer !== null) { clearTimeout(this.reconnectTimer); this.reconnectTimer = null; }
+this.intentional = false;
+this.connect();
 }
-  close(reason = "client") {
-  this.intentional = true; this.stopTimers();
-  const socket = this.socket; this.socket = null; this.joined = false;
-  if (!socket) { this.setStatus("closed", reason); return; }
-  if (socket.readyState === 1 && reason === "leave") {
+close(reason = "client") {
+this.intentional = true; this.stopTimers();
+const socket = this.socket; this.socket = null; this.joined = false;
+if (!socket) { this.setStatus("closed", reason); return; }
+if (socket.readyState === 1 && reason === "leave") {
     try { socket.send(JSON.stringify({ t: "leave" })); } catch(_){}
-  }
-  try { socket.close(1000, String(reason).slice(0, 32)); } catch(_){}
-  this.setStatus("closed", reason);
 }
-  suspend() {
-  this.intentional = true; this.stopTimers();
-  const socket = this.socket; this.socket = null; this.joined = false;
-  if (socket) { try { socket.close(1000, "hidden"); } catch(_){} }
-  this.setStatus("suspended");
+try { socket.close(1000, String(reason).slice(0, 32)); } catch(_){}
+this.setStatus("closed", reason);
+}
+suspend() {
+this.intentional = true; this.stopTimers();
+const socket = this.socket; this.socket = null; this.joined = false;
+if (socket) { try { socket.close(1000, "hidden"); } catch(_){} }
+this.setStatus("suspended");
 }
 }
 class SoloPracticeTransport extends MeshTransport {
-  constructor() {
-  super();
-  this.mode = "solo"; this.seat = 0; this.biome = "river_clay"; this.role = "valley";
-  this.name = "Solo"; this.timer = null; this.window = 0; this.beatIndex = 0;
-  this.notes = 0; this.stones = [0, 0, 0, 0, 0]; this.bloom = 0; this.roomId = "";
-  this.stageMode = false; this.staged = new Map(); this.active = new Map(); this.stagedGlyph = null;
+constructor() {
+super();
+this.mode = "solo"; this.seat = 0; this.biome = "river_clay"; this.role = "valley";
+this.name = "Solo"; this.timer = null; this.window = 0; this.beatIndex = 0;
+this.notes = 0; this.stones = [0, 0, 0, 0, 0]; this.bloom = 0; this.roomId = "";
+this.stageMode = false; this.staged = new Map(); this.active = new Map(); this.stagedGlyph = null;
 }
-  connect(options = {}) {
-  this.name = options.name || "Solo";
-  this.seat = isInt(options.seat) ? options.seat : 0;
-  this.biome = options.biome || seatBiome(this.seat);
-  this.role = options.role || seatRole(this.seat);
-  this.beatIndex = 0; this.window = 0; this.notes = 0; this.stones = [0, 0, 0, 0, 0]; this.bloom = 0;
-  this.stageMode = false; this.staged.clear(); this.active.clear(); this.stagedGlyph = null;
-  this.emit("frame", {
+connect(options = {}) {
+this.name = options.name || "Solo";
+this.seat = isInt(options.seat) ? options.seat : 0;
+this.biome = options.biome || seatBiome(this.seat);
+this.role = options.role || seatRole(this.seat);
+this.beatIndex = 0; this.window = 0; this.notes = 0; this.stones = [0, 0, 0, 0, 0]; this.bloom = 0;
+this.stageMode = false; this.staged.clear(); this.active.clear(); this.stagedGlyph = null;
+this.emit("frame", {
     t: "welcome", v: PROTOCOL.wire_version, room_id: "", seat: this.seat, seat_token: null,
     name: this.name, biome: this.biome, role: this.role, reconnected: false, solo: true,
-  });
-  this.pushState();
-  if (this.timer === null) this.timer = setInterval(() => this.tick(), 500);
-  this.setStatus("open", "solo");
-  return true;
+});
+this.pushState();
+if (this.timer === null) this.timer = setInterval(() => this.tick(), 500);
+this.setStatus("open", "solo");
+return true;
 }
-  tick() {
-  this.beatIndex = (this.beatIndex + 1) % 16;
-  if (this.beatIndex === 0) {
+tick() {
+this.beatIndex = (this.beatIndex + 1) % 16;
+if (this.beatIndex === 0) {
     if (this.stageMode) {
       this.active = new Map(this.staged);
       this.stones = [0, 0, 0, 0, 0];
@@ -667,19 +667,19 @@ class SoloPracticeTransport extends MeshTransport {
     this.window += 1;
     this.bloom = clamp(lerp(this.bloom, this.practiceScore(), 0.3), 0, 1);
     this.pushState();
-  }
 }
-  pushState() {
-  const seats = Array.from({ length: 7 }, (_, index) => ({
+}
+pushState() {
+const seats = Array.from({ length: 7 }, (_, index) => ({
     seat: index, name: index === this.seat ? this.name : "",
     biome: index === this.seat ? this.biome : seatBiome(index),
     role: index === this.seat ? this.role : seatRole(index),
     connected: index === this.seat, notes: index === this.seat ? this.active.size : 0, legal: [],
-  }));
-  const score = Array.from(this.active.entries())
+}));
+const score = Array.from(this.active.entries())
     .sort((left, right) => left[0] - right[0])
     .map(([phase, stone]) => [this.seat, phase, stone]);
-  this.emit("frame", {
+this.emit("frame", {
     t: "state", v: PROTOCOL.wire_version, room_id: "", stage_present: false, day: 0, beat: this.beatIndex, window: this.window,
     wayeb: false, tzolkin: "1 Imix", trecena: { start_day: null, days: 0, gate: null },
     biomes: [], seats,
@@ -688,11 +688,11 @@ class SoloPracticeTransport extends MeshTransport {
     circle: { bloom: this.bloom, novelty: this.bloom, velocity: 0, d_eff: 1, phase_coherence: 0, turn_taking_balance: 0, dominance: 0, dominant_seat: null, motif_entropy: 0, interlocks: 0, fracture: false, habit: false, damping: null },
     live: { notes: this.active.size, interlocks: 0, fracture: false }, warnings: [], events: [], score,
     archive: { tablets: 0, latest: null, legacy: { preserved_skills: [] } }, solo: true,
-  });
+});
 }
-  send(frame) {
-  if (!frame) return false;
-  if (frame.t === "stage") {
+send(frame) {
+if (!frame) return false;
+if (frame.t === "stage") {
     const raw = isArr(frame.steps) ? frame.steps : [];
     if (raw.length > PROTOCOL.note_cap) return false;
     const staged = new Map();
@@ -706,64 +706,64 @@ class SoloPracticeTransport extends MeshTransport {
     this.stageMode = true; this.staged = staged;
     this.stagedGlyph = typeof frame.glyph === "string" ? frame.glyph : null;
     return true;
-  }
-  if (frame.t !== "note" || this.stageMode) return false;
-  const stone = clamp(round(num(frame.stone, 0)), 0, 4);
-  this.notes += 1; this.stones[stone] += 1; this.bloom = clamp(lerp(this.bloom, this.practiceScore(), 0.3), 0, 1);
-  this.emit("frame", { t: "note", seat: this.seat, stone, beat_phase: this.beatIndex, window: this.window, snapped: false });
-  return true;
 }
-  practiceScore() {
-  const total = this.stones.reduce((sum, value) => sum + value, 0);
-  if (total === 0) return 0;
-  let entropy = 0;
-  for (const count of this.stones) { if (count > 0) { const share = count / total; entropy -= share * Math.log(share); } }
-  return clamp(0.65 * (entropy / Math.log(5)) + 0.35 * Math.min(1, total / 6), 0, 1);
+if (frame.t !== "note" || this.stageMode) return false;
+const stone = clamp(round(num(frame.stone, 0)), 0, 4);
+this.notes += 1; this.stones[stone] += 1; this.bloom = clamp(lerp(this.bloom, this.practiceScore(), 0.3), 0, 1);
+this.emit("frame", { t: "note", seat: this.seat, stone, beat_phase: this.beatIndex, window: this.window, snapped: false });
+return true;
 }
-  stop() { if (this.timer !== null) { clearInterval(this.timer); this.timer = null; } }
-  close(reason = "solo") { this.stop(); this.setStatus("closed", reason); }
+practiceScore() {
+const total = this.stones.reduce((sum, value) => sum + value, 0);
+if (total === 0) return 0;
+let entropy = 0;
+for (const count of this.stones) { if (count > 0) { const share = count / total; entropy -= share * Math.log(share); } }
+return clamp(0.65 * (entropy / Math.log(5)) + 0.35 * Math.min(1, total / 6), 0, 1);
+}
+stop() { if (this.timer !== null) { clearInterval(this.timer); this.timer = null; } }
+close(reason = "solo") { this.stop(); this.setStatus("closed", reason); }
 }
 
 class TransportDirector extends MeshTransport {
-  constructor(options) {
-  super();
-  this.mode = "solo"; this.roomId = options.roomId; this.name = options.name;
-  this.observer = !!options.observer;
-  this.seatToken = this.observer ? null : storageGet(sessionStorage, tokenKey(this.roomId));
-  this.solo = new SoloPracticeTransport(); this.ws = null; this.active = null;
-  this.hadWelcome = false; this.replaced = false; this.notice = null; this.rejoinTimer = null;
-  this.seat = null; this.biome = "river_clay"; this.role = "valley";
-  this.startedAt = performance.now();
-  this.solo.on("frame", (frame) => { if (this.active === this.solo) this.emit("frame", frame); });
+constructor(options) {
+super();
+this.mode = "solo"; this.roomId = options.roomId; this.name = options.name;
+this.observer = !!options.observer;
+this.seatToken = this.observer ? null : storageGet(sessionStorage, tokenKey(this.roomId));
+this.solo = new SoloPracticeTransport(); this.ws = null; this.active = null;
+this.hadWelcome = false; this.replaced = false; this.notice = null; this.rejoinTimer = null;
+this.seat = null; this.biome = "river_clay"; this.role = "valley";
+this.startedAt = performance.now();
+this.solo.on("frame", (frame) => { if (this.active === this.solo) this.emit("frame", frame); });
 }
-  start() {
-  if (this.observer) {
+start() {
+if (this.observer) {
     this.active = null;
     if (location.protocol === "file:" || !location.host) { this.setStatus("solo", "no server"); return; }
     this.setStatus("connecting");
     this.connectRoom();
     return;
-  }
-  this.active = this.solo;
-  this.solo.connect({ name: this.name, seat: this.seat ?? 0, biome: this.biome, role: this.role });
-  this.setStatus("open", "solo");
-  if (location.protocol === "file:" || !location.host) return;
-  this.connectRoom();
 }
-  connectRoom() {
-  if (this.replaced || this.ws) return;
-  const scheme = location.protocol === "https:" ? "wss" : "ws";
-  const url = `${scheme}://${location.host}/ws/room/${encodeURIComponent(this.roomId)}`;
-  const ws = new WebSocketTransport({ url, roomId: this.roomId, name: this.name, seatToken: this.seatToken, observer: this.observer });
-  this.ws = ws;
-  ws.on("frame", (frame) => { if (this.ws === ws) this.onFrame(frame); });
-  ws.on("latency", (value) => { if (this.ws === ws) this.emit("latency", value); });
-  ws.on("status", (status) => { if (this.ws === ws) this.onStatus(status); });
-  ws.onDiagnostic(({ type, error }) => this.reportDiagnostic(type, error));
-  ws.connect();
+this.active = this.solo;
+this.solo.connect({ name: this.name, seat: this.seat ?? 0, biome: this.biome, role: this.role });
+this.setStatus("open", "solo");
+if (location.protocol === "file:" || !location.host) return;
+this.connectRoom();
 }
-  onFrame(frame) {
-  if (frame.t === "welcome") {
+connectRoom() {
+if (this.replaced || this.ws) return;
+const scheme = location.protocol === "https:" ? "wss" : "ws";
+const url = `${scheme}://${location.host}/ws/room/${encodeURIComponent(this.roomId)}`;
+const ws = new WebSocketTransport({ url, roomId: this.roomId, name: this.name, seatToken: this.seatToken, observer: this.observer });
+this.ws = ws;
+ws.on("frame", (frame) => { if (this.ws === ws) this.onFrame(frame); });
+ws.on("latency", (value) => { if (this.ws === ws) this.emit("latency", value); });
+ws.on("status", (status) => { if (this.ws === ws) this.onStatus(status); });
+ws.onDiagnostic(({ type, error }) => this.reportDiagnostic(type, error));
+ws.connect();
+}
+onFrame(frame) {
+if (frame.t === "welcome") {
     if (frame.v !== PROTOCOL.wire_version) { this.fallbackToSolo({ announce: true }); return; }
     this.hadWelcome = true;
     this.observer = !!frame.observer;
@@ -778,104 +778,104 @@ class TransportDirector extends MeshTransport {
     this.seatToken = frame.seat_token || this.seatToken;
     this.active = this.ws; this.mode = "ws"; this.solo.stop();
     this.setStatus("open", "ws"); this.emit("frame", frame); return;
-  }
-  if (frame.t === "bye") { this.onBye(frame); return; }
-  if (frame.t === "error") { this.onError(frame); return; }
-  this.emit("frame", frame);
 }
-  onBye(frame) {
-  this.emit("frame", frame);
-  const reason = String(frame.reason || "");
-  if (reason === "replaced") {
+if (frame.t === "bye") { this.onBye(frame); return; }
+if (frame.t === "error") { this.onError(frame); return; }
+this.emit("frame", frame);
+}
+onBye(frame) {
+this.emit("frame", frame);
+const reason = String(frame.reason || "");
+if (reason === "replaced") {
     this.replaced = true; storageRemove(sessionStorage, tokenKey(this.roomId));
     this.fallbackToSolo({ announce: true }); return;
-  }
-  if (reason === "reset") {
+}
+if (reason === "reset") {
     storageRemove(sessionStorage, tokenKey(this.roomId));
     this.fallbackToSolo({ announce: true }); this.scheduleRejoin(); return;
-  }
-  this.fallbackToSolo();
 }
-  onError(frame) {
-  this.emit("frame", frame);
-  const code = String(frame.code || "error");
-  const fatal = ["bad_join", "room_full", "too_large", "internal"].includes(code);
-  this.emit("notice", { code, reason: String(frame.reason || "") });
-  if (fatal) this.fallbackToSolo({ announce: true });
+this.fallbackToSolo();
 }
-  onStatus(status) {
-  if (!status) return;
-  if (status.status === "connecting" || status.status === "retrying") { this.setStatus(status.status, status.detail); return; }
-  if (status.status === "solo") { this.setStatus("solo", status.detail); return; }
-  if (status.status === "closed") {
+onError(frame) {
+this.emit("frame", frame);
+const code = String(frame.code || "error");
+const fatal = ["bad_join", "room_full", "too_large", "internal"].includes(code);
+this.emit("notice", { code, reason: String(frame.reason || "") });
+if (fatal) this.fallbackToSolo({ announce: true });
+}
+onStatus(status) {
+if (!status) return;
+if (status.status === "connecting" || status.status === "retrying") { this.setStatus(status.status, status.detail); return; }
+if (status.status === "solo") { this.setStatus("solo", status.detail); return; }
+if (status.status === "closed") {
     if (this.hadWelcome) this.fallbackToSolo({ keepSocket: true });
     else if (this.active === this.solo) this.setStatus("open", "solo");
-  }
 }
-  fallbackToSolo(options = {}) {
-  const keepSocket = !!options.keepSocket;
-  const announce = !!options.announce;
-  if (this.observer) {
+}
+fallbackToSolo(options = {}) {
+const keepSocket = !!options.keepSocket;
+const announce = !!options.announce;
+if (this.observer) {
     this.hadWelcome = false; this.active = null;
     if (this.ws && !keepSocket) { const ws = this.ws; this.ws = null; ws.close("fatal"); }
     this.setStatus("solo", announce ? "hearth offline" : null);
     if (announce) this.emit("notice", { code: "solo", reason: "hearth offline" });
     return;
-  }
-  if (this.rejoinTimer !== null) { clearTimeout(this.rejoinTimer); this.rejoinTimer = null; }
-  this.hadWelcome = false;
-  if (this.ws && !keepSocket) { const ws = this.ws; this.ws = null; ws.close("fatal"); }
-  this.mode = "solo";
-  if (this.active !== this.solo || this.solo.timer === null) {
+}
+if (this.rejoinTimer !== null) { clearTimeout(this.rejoinTimer); this.rejoinTimer = null; }
+this.hadWelcome = false;
+if (this.ws && !keepSocket) { const ws = this.ws; this.ws = null; ws.close("fatal"); }
+this.mode = "solo";
+if (this.active !== this.solo || this.solo.timer === null) {
     this.active = this.solo;
     this.solo.connect({ name: this.name, seat: this.seat ?? 0, biome: this.biome, role: this.role });
-  }
-  this.setStatus("open", "solo");
-  if (announce) this.emit("notice", { code: "solo", reason: "fallback" });
 }
-  scheduleRejoin() {
-  if (this.rejoinTimer !== null) return;
-  this.rejoinTimer = setTimeout(() => {
+this.setStatus("open", "solo");
+if (announce) this.emit("notice", { code: "solo", reason: "fallback" });
+}
+scheduleRejoin() {
+if (this.rejoinTimer !== null) return;
+this.rejoinTimer = setTimeout(() => {
     this.rejoinTimer = null; this.replaced = false; this.hadWelcome = false; this.connectRoom();
-  }, 1000);
+}, 1000);
 }
-  reconnect() {
-  this.replaced = false; this.hadWelcome = false;
-  this.seatToken = storageGet(sessionStorage, tokenKey(this.roomId));
-  if (this.ws) { const ws = this.ws; this.ws = null; ws.close("reconnect"); }
-  this.connectRoom();
+reconnect() {
+this.replaced = false; this.hadWelcome = false;
+this.seatToken = storageGet(sessionStorage, tokenKey(this.roomId));
+if (this.ws) { const ws = this.ws; this.ws = null; ws.close("reconnect"); }
+this.connectRoom();
 }
-  leave() {
-  this.hadWelcome = false;
-  if (this.observer) {
+leave() {
+this.hadWelcome = false;
+if (this.observer) {
     if (this.ws) { const ws = this.ws; this.ws = null; ws.close("leave"); }
     this.active = null; this.setStatus("closed", "leave"); return;
-  }
-  if (this.ws) { const ws = this.ws; this.ws = null; ws.close("leave"); }
-  storageRemove(sessionStorage, tokenKey(this.roomId)); this.seatToken = null; this.replaced = false; this.mode = "solo";
-  if (this.active !== this.solo || this.solo.timer === null) {
+}
+if (this.ws) { const ws = this.ws; this.ws = null; ws.close("leave"); }
+storageRemove(sessionStorage, tokenKey(this.roomId)); this.seatToken = null; this.replaced = false; this.mode = "solo";
+if (this.active !== this.solo || this.solo.timer === null) {
     this.active = this.solo;
     this.solo.connect({ name: this.name, seat: this.seat ?? 0, biome: this.biome, role: this.role });
-  }
-  this.setStatus("open", "solo");
 }
-  resetRoom() { if (this.ws) this.ws.send({ t: "reset" }); }
-  wake() {
-  if (this.replaced) return;
-  if (this.ws) { this.ws.wake(); return; }
-  this.connectRoom();
+this.setStatus("open", "solo");
 }
-  suspend() { if (this.ws) this.ws.suspend(); }
-  close(reason = "shutdown") {
-  if (this.ws) { const ws = this.ws; this.ws = null; ws.close(reason); }
-  this.solo.close(reason);
+resetRoom() { if (this.ws) this.ws.send({ t: "reset" }); }
+wake() {
+if (this.replaced) return;
+if (this.ws) { this.ws.wake(); return; }
+this.connectRoom();
 }
-  send(frame) {
-  if (this.observer) return this.ws && this.ws.joined ? this.ws.send(frame) : false;
-  if (this.active === this.ws && this.ws && this.ws.joined) return this.ws.send(frame);
-  return this.solo.send(frame);
+suspend() { if (this.ws) this.ws.suspend(); }
+close(reason = "shutdown") {
+if (this.ws) { const ws = this.ws; this.ws = null; ws.close(reason); }
+this.solo.close(reason);
 }
-  soloAge() { return performance.now() - this.startedAt; }
+send(frame) {
+if (this.observer) return this.ws && this.ws.joined ? this.ws.send(frame) : false;
+if (this.active === this.ws && this.ws && this.ws.joined) return this.ws.send(frame);
+return this.solo.send(frame);
+}
+soloAge() { return performance.now() - this.startedAt; }
 }
 const VOICE_RECIPES = {
 river_clay: { kind: "clay", bodyRatio: 0.52, bodyEndRatio: 0.48, attack: 0.018, decay: 0.85, level: 0.95, octave: -1 },
@@ -883,18 +883,20 @@ brine_flats: { kind: "fm", modRatio: 2.01, modIndex: 0.18, attack: 0.008, decay:
 oak_ridge: { kind: "marimba", overtoneRatio: 3.98, attack: 0.006, decay: 0.58, level: 0.95 },
 trickster: { kind: "trickster", ratio: 1.5, attack: 0.01, decay: 0.72, level: 0.85 },
 };
+const JI12=[1,16/15,9/8,6/5,5/4,4/3,45/32,3/2,8/5,5/3,9/5,15/8];
+const FORMANTS=[[300,870],[320,750],[730,1090],[280,2250]];
 
 class Reverb {
-  constructor(ctx) {
-  this.ctx = ctx;
-  this.input = ctx.createGain();
-  this.output = ctx.createGain();
-  this.output.gain.value = 0.16;
-  const filter = ctx.createBiquadFilter();
-  filter.type = "lowpass";
-  filter.frequency.value = 3200;
-  this.delays = [];
-  for (const time of [0.0297, 0.0371, 0.0413, 0.0439]) {
+constructor(ctx) {
+this.ctx = ctx;
+this.input = ctx.createGain();
+this.output = ctx.createGain();
+this.output.gain.value = 0.16;
+const filter = ctx.createBiquadFilter();
+filter.type = "lowpass";
+filter.frequency.value = 3200;
+this.delays = [];
+for (const time of [0.0297, 0.0371, 0.0413, 0.0439]) {
     const delay = ctx.createDelay(0.2);
     delay.delayTime.value = time;
     const damp = ctx.createBiquadFilter();
@@ -908,35 +910,38 @@ class Reverb {
     feedback.connect(delay);
     damp.connect(filter);
     this.delays.push({ delay, damp, feedback });
-  }
-  for (let i = 0; i < this.delays.length; i++) {
+}
+for (let i = 0; i < this.delays.length; i++) {
     const cross = ctx.createGain();
     cross.gain.value = 0.18;
     this.delays[i].damp.connect(cross);
     cross.connect(this.delays[(i + 1) % this.delays.length].delay);
-  }
-  filter.connect(this.output);
+}
+filter.connect(this.output);
 }
 }
 
 class Drone {
-  constructor(ctx, master, reverbInput) {
-  this.ctx = ctx;
-  this.gain = ctx.createGain();
-  this.gain.gain.value = 0.0001;
-  this.filter = ctx.createBiquadFilter();
-  this.filter.type = "lowpass";
-  this.filter.frequency.value = 260;
-  this.gain.connect(this.filter);
-  this.filter.connect(master);
-  this.send = ctx.createGain();
-  this.send.gain.value = 0.1;
-  this.filter.connect(this.send);
-  this.send.connect(reverbInput);
-  this.level = 0.035; this.gate = 1;
-  this.oscillators = [];
-  const specs = [[55, "sine", 0.55], [110, "triangle", 0.28], [165, "sine", 0.14], [137.5, "sine", 0.06], [138.9, "sine", 0.05]];
-  for (const [hz, type, level] of specs) {
+constructor(ctx, master, reverbInput) {
+this.ctx = ctx;
+this.gain = ctx.createGain();
+this.gain.gain.value = 0.0001;
+this.filter = ctx.createBiquadFilter();
+this.filter.type = "lowpass";
+this.filter.frequency.value = 260;
+this.amp = ctx.createGain();
+this.amp.gain.value = 1;
+this.gain.connect(this.filter);
+this.filter.connect(this.amp);
+this.amp.connect(master);
+this.send = ctx.createGain();
+this.send.gain.value = 0.1;
+this.filter.connect(this.send);
+this.send.connect(reverbInput);
+this.level = 0.035; this.gate = 1;
+this.oscillators = [];
+const specs = [[55, "sine", 0.55], [110, "triangle", 0.28], [165, "sine", 0.14], [137.5, "sine", 0.06], [138.9, "sine", 0.05]];
+for (const [hz, type, level] of specs) {
     const osc = ctx.createOscillator();
     osc.type = type;
     osc.frequency.value = hz;
@@ -946,50 +951,53 @@ class Drone {
     gain.connect(this.gain);
     osc.start();
     this.oscillators.push(osc);
-  }
 }
-  on() { this.level = 0.035; this.apply(); }
-  setFamine(value) {
-  this.level = 0.035 + 0.16 * clamp(value, 0, 1);
-  this.apply();
 }
-  setGate(open) { this.gate = open ? 1 : 0; this.apply(); }
-  apply() { this.gain.gain.setTargetAtTime(max(0.0001, this.level * this.gate), this.ctx.currentTime, 1.2); }
-  close() {
-  for (const osc of this.oscillators) { try { osc.stop(); } catch(_){} }
+on() { this.level = 0.035; this.apply(); }
+setFamine(value) {
+this.level = 0.035 + 0.16 * clamp(value, 0, 1);
+this.apply();
+}
+setGate(open) { this.gate = open ? 1 : 0; this.apply(); }
+apply() { this.gain.gain.setTargetAtTime(max(0.0001, this.level * this.gate), this.ctx.currentTime, 1.2); }
+close() {
+for (const osc of this.oscillators) { try { osc.stop(); } catch(_){} }
 }
 }
 class SynthEngine {
-  constructor() {
-  this.ctx = null; this.master = null; this.limiter = null; this.voiceBus = null; this.voiceFilter = null;
-  this.reverb = null; this.reverbSend = null; this.drone = null; this.voices = []; this.maxVoices = 16;
-  this.muted = !STAGE && storageGet(localStorage, "daykeeper.muted") === "1";
-  this.heartbeatEnabled = storageGet(localStorage, "daykeeper.heartbeat") !== "0";
-  this.controller = false;
-  this.state = null; this.mySeat = 0; this.myBiome = "river_clay"; this.myRole = "valley";
-  this.damping = { seat: null, gain: 1 }; this.tier = 0; this.habit = false; this.fracture = false;
-  this.regime = "metastable"; this.wayeb = false; this.ready = false; this.beatSync = null;
-  this.scheduler = null; this.lastBeat = -1; this.euclidA = euclid(5, 8); this.euclidB = euclid(7, 12);
-  this.visible = true;
-  this.score = new Map(); this.scoreWindow = null; this.scoreOrigin = 0; this.stepSec = 0.5;
-  this.scheduledScore = new Set();
-  this.clash = 0; this.harmony = 0; this.detuneCents = 0; this.warmth = 0; this.ancestor = null;
+constructor() {
+this.ctx = null; this.master = null; this.masterComp = null; this.voiceBus = null; this.voiceFilter = null;
+this.reverb = null; this.reverbSend = null; this.drone = null; this.voices = []; this.maxVoices = 16;
+this.muted = !STAGE && storageGet(localStorage, "daykeeper.muted") === "1";
+this.heartbeatEnabled = storageGet(localStorage, "daykeeper.heartbeat") !== "0";
+this.controller = false;
+this.state = null; this.mySeat = 0; this.myBiome = "river_clay"; this.myRole = "valley";
+this.damping = { seat: null, gain: 1 }; this.tier = 0; this.habit = false; this.fracture = false;
+this.regime = "metastable"; this.wayeb = false; this.ready = false; this.beatSync = null;
+this.scheduler = null; this.lastBeat = -1; this.euclidA = euclid(5, 8); this.euclidB = euclid(7, 12);
+this.visible = true;
+this.score = new Map(); this.scoreWindow = null; this.scoreOrigin = 0; this.stepSec = 0.5;
+this.scheduledScore = new Set();
+this.clash = 0; this.harmony = 0; this.detuneCents = 0; this.warmth = 0; this.ancestor = null;
+this.dEff = 1; this.alphaValue = 0.85; this.velocity = 0; this.jiMix = 0; this.shacAmt = 0;
+this.leafBuf = null; this.theta = null; this.thetaF = null; this.thetaA = null; this.vib = null;
+this.prevPitch = new Float32Array(7);
 }
 async unlock() {
-  if (this.ctx) {
+if (this.ctx) {
     if (this.ctx.state === "suspended") await this.ctx.resume();
     this.ready = this.ctx.state === "running";
     return this.ready;
-  }
-  const Ctor = window.AudioContext || window.webkitAudioContext;
-  if (!Ctor) return false;
-  try {
+}
+const Ctor = window.AudioContext || window.webkitAudioContext;
+if (!Ctor) return false;
+try {
     this.ctx = new Ctor({ latencyHint: "interactive" });
     this.master = this.ctx.createGain();
     this.master.gain.value = this.muted ? 0 : 0.85;
-    this.limiter = this.ctx.createDynamicsCompressor();
-    this.limiter.threshold.value = -18; this.limiter.knee.value = 12; this.limiter.ratio.value = 6;
-    this.limiter.attack.value = 0.003; this.limiter.release.value = 0.25;
+    this.masterComp = this.ctx.createDynamicsCompressor();
+    this.masterComp.threshold.value = -14; this.masterComp.knee.value = 12; this.masterComp.ratio.value = 4;
+    this.masterComp.attack.value = 0.008; this.masterComp.release.value = 0.18;
     this.voiceBus = this.ctx.createGain();
     this.voiceBus.gain.value = 1;
     this.voiceFilter = this.ctx.createBiquadFilter();
@@ -1003,9 +1011,10 @@ async unlock() {
     this.voiceFilter.connect(this.reverbSend);
     this.reverbSend.connect(this.reverb.input);
     this.reverb.output.connect(this.master);
-    this.master.connect(this.limiter);
-    this.limiter.connect(this.ctx.destination);
+    this.master.connect(this.masterComp);
+    this.masterComp.connect(this.ctx.destination);
     this.drone = new Drone(this.ctx, this.master, this.reverb.input);
+    this.initIcaro();
     const buffer = this.ctx.createBuffer(1, 1, this.ctx.sampleRate);
     const source = this.ctx.createBufferSource();
     source.buffer = buffer; source.connect(this.ctx.destination); source.start(0);
@@ -1014,102 +1023,109 @@ async unlock() {
     this.drone.setGate(!this.controller); this.drone.on();
     this.startScheduler();
     return this.ready;
-  } catch (_) {
+} catch (_) {
     this.ctx = null; this.ready = false;
     return false;
-  }
 }
-  applyState(state) {
-  this.state = state;
-  this.wayeb = !!(state && state.wayeb);
-  const memes = state && state.memes ? state.memes : {};
-  this.clash = clamp(num(memes.clash, 0), 0, 1);
-  this.harmony = clamp(num(memes.harmony, 0), 0, 1);
-  this.detuneCents = this.clash * num(PROTOCOL.micro_detune_cents, 0);
-  this.warmth = this.harmony;
-  this.ancestor = state && state.ancestor && isArr(state.ancestor.motif) ? state.ancestor : null;
-  if (!this.ctx || !this.voiceFilter) return;
-  const circle = state && state.circle ? state.circle : {};
-  const bloom = clamp(num(circle.bloom, 0), 0, 1);
-  const tiers = PROTOCOL.audio_tiers;
-  this.tier = bloom < tiers[0] ? 0 : bloom <= tiers[1] ? 1 : bloom <= tiers[2] ? 2 : 3;
-  const velocity = clamp(num(circle.velocity, 0), -1, 1);
-  const height = clamp((velocity + 0.03) / 0.08, 0, 1);
-  const filters = PROTOCOL.filter_hz;
-  let cutoff = filters[0] + (filters[1] - filters[0]) * height + 500 * this.warmth;
-  this.habit = !!circle.habit; this.fracture = !!circle.fracture;
-  this.regime = state && state.alpha && state.alpha.regime ? String(state.alpha.regime) : "metastable";
-  if (this.habit) cutoff = Math.min(cutoff, 650);
-  this.voiceFilter.frequency.setTargetAtTime(cutoff, this.ctx.currentTime, 0.28);
-  const phase = clamp(num(circle.phase_coherence, 0), 0, 1);
-  const dominance = clamp(num(circle.dominance, 0), 0, 1);
-  const wet = clamp(0.1 + 0.2 * bloom + 0.1 * phase + (this.wayeb ? 0.08 : 0) - 0.06 * dominance + 0.05 * this.warmth, 0.08, 0.48);
-  if (this.reverb) this.reverb.output.gain.setTargetAtTime(wet, this.ctx.currentTime, 0.4);
-  const biomes = isArr(state.biomes) ? state.biomes : [];
-  const famine = biomes.filter((item) => item && item.famine).length;
-  const warnings = isArr(state.warnings) ? state.warnings.length : 0;
-  if (this.drone) this.drone.setFamine(clamp(famine / max(1, biomes.length) + warnings * 0.2, 0, 1));
-  this.applyDamping(circle.damping);
 }
-  applyDamping(damping) {
-  const seat = damping && isInt(damping.seat) ? damping.seat : null;
-  const gain = damping ? clamp(num(damping.gain, 1), 0.35, 1) : 1;
-  const changed = this.damping.seat !== seat || this.damping.gain !== gain;
-  this.damping = { seat, gain };
-  if (!changed || !this.ctx) return;
-  const now = this.ctx.currentTime;
-  for (const voice of this.voices) {
+applyState(state) {
+this.state = state;
+this.wayeb = !!(state && state.wayeb);
+const memes = state && state.memes ? state.memes : {};
+this.clash = clamp(num(memes.clash, 0), 0, 1);
+this.harmony = clamp(num(memes.harmony, 0), 0, 1);
+this.detuneCents = this.clash * num(PROTOCOL.micro_detune_cents, 0);
+this.warmth = this.harmony;
+this.dEff = clamp(num(state && state.circle && state.circle.d_eff, 1), 1, 4);
+this.alphaValue = clamp(num(state && state.alpha && state.alpha.alpha, 0.85), 0, 1.2);
+this.jiMix = clamp((0.65 * this.harmony + 0.35 * (this.dEff - 1) / 3) * (1 - 0.7 * this.clash), 0, 1);
+this.ancestor = state && state.ancestor && isArr(state.ancestor.motif) ? state.ancestor : null;
+if (!this.ctx || !this.voiceFilter) return;
+const circle = state && state.circle ? state.circle : {};
+const bloom = clamp(num(circle.bloom, 0), 0, 1);
+const tiers = PROTOCOL.audio_tiers;
+this.tier = bloom < tiers[0] ? 0 : bloom <= tiers[1] ? 1 : bloom <= tiers[2] ? 2 : 3;
+const velocity = clamp(num(circle.velocity, 0), -1, 1);
+this.velocity = velocity;
+this.shacAmt = clamp(0.55 + velocity * 5, 0.15, 1);
+const height = clamp((velocity + 0.03) / 0.08, 0, 1);
+const filters = PROTOCOL.filter_hz;
+let cutoff = filters[0] + (filters[1] - filters[0]) * height + 500 * this.warmth;
+this.habit = !!circle.habit; this.fracture = !!circle.fracture;
+this.regime = state && state.alpha && state.alpha.regime ? String(state.alpha.regime) : "metastable";
+if (this.habit) cutoff = Math.min(cutoff, 650);
+this.voiceFilter.frequency.setTargetAtTime(cutoff, this.ctx.currentTime, 0.28);
+const phase = clamp(num(circle.phase_coherence, 0), 0, 1);
+const dominance = clamp(num(circle.dominance, 0), 0, 1);
+const wet = clamp(0.1 + 0.2 * bloom + 0.1 * phase + (this.wayeb ? 0.08 : 0) - 0.06 * dominance + 0.05 * this.warmth, 0.08, 0.48);
+if (this.reverb) this.reverb.output.gain.setTargetAtTime(wet, this.ctx.currentTime, 0.4);
+const biomes = isArr(state.biomes) ? state.biomes : [];
+const famine = biomes.filter((item) => item && item.famine).length;
+const warnings = isArr(state.warnings) ? state.warnings.length : 0;
+if (this.drone) this.drone.setFamine(clamp(famine / max(1, biomes.length) + warnings * 0.2, 0, 1));
+this.applyDamping(circle.damping);
+}
+applyDamping(damping) {
+const seat = damping && isInt(damping.seat) ? damping.seat : null;
+const gain = damping ? clamp(num(damping.gain, 1), 0.35, 1) : 1;
+const changed = this.damping.seat !== seat || this.damping.gain !== gain;
+this.damping = { seat, gain };
+if (!changed || !this.ctx) return;
+const now = this.ctx.currentTime;
+for (const voice of this.voices) {
     if (voice.seat !== seat || !voice.gain) continue;
     try { voice.gain.gain.setTargetAtTime(max(0.0002, voice.base * gain), now, 0.12); } catch(_){}
-  }
 }
-  voiceGain(seat) { return seat === this.damping.seat ? this.damping.gain : 1; }
-  seatInfo(seat) {
-  const seats = this.state && isArr(this.state.seats) ? this.state.seats : [];
-  const found = seats.find((item) => item && item.seat === seat);
-  return {
+}
+voiceGain(seat) { return seat === this.damping.seat ? this.damping.gain : 1; }
+seatInfo(seat) {
+const seats = this.state && isArr(this.state.seats) ? this.state.seats : [];
+const found = seats.find((item) => item && item.seat === seat);
+return {
     biome: found && found.biome ? found.biome : seatBiome(seat),
     role: found && found.role ? found.role : seatRole(seat),
-  };
+};
 }
-  setSelf(seat, biome, role) {
-  this.mySeat = isInt(seat) ? seat : 0;
-  this.myBiome = biome || seatBiome(this.mySeat);
-  this.myRole = role || seatRole(this.mySeat);
+setSelf(seat, biome, role) {
+this.mySeat = isInt(seat) ? seat : 0;
+this.myBiome = biome || seatBiome(this.mySeat);
+this.myRole = role || seatRole(this.mySeat);
 }
-  setVisible(visible) {
-  this.visible = !!visible;
-  if (!this.visible) this.lastBeat = -1;
-  else if (this.ctx && this.ctx.state === "suspended") this.ctx.resume().catch(() => {});
+setVisible(visible) {
+this.visible = !!visible;
+if (!this.visible) this.lastBeat = -1;
+else if (this.ctx && this.ctx.state === "suspended") this.ctx.resume().catch(() => {});
 }
-  setMuted(muted) {
-  this.muted = !!muted;
-  storageSet(localStorage, "daykeeper.muted", this.muted ? "1" : "0");
-  if (this.master && this.ctx) this.master.gain.setTargetAtTime(this.muted ? 0 : 0.85, this.ctx.currentTime, 0.05);
+setMuted(muted) {
+this.muted = !!muted;
+storageSet(localStorage, "daykeeper.muted", this.muted ? "1" : "0");
+if (this.master && this.ctx) this.master.gain.setTargetAtTime(this.muted ? 0 : 0.85, this.ctx.currentTime, 0.05);
+this.gateIcaro(!this.controller && !this.muted);
 }
-  toggleMute() { this.setMuted(!this.muted); return this.muted; }
-  setHeartbeat(enabled) {
-  this.heartbeatEnabled = !!enabled;
-  storageSet(localStorage, "daykeeper.heartbeat", this.heartbeatEnabled ? "1" : "0");
-  return this.heartbeatEnabled;
+toggleMute() { this.setMuted(!this.muted); return this.muted; }
+setHeartbeat(enabled) {
+this.heartbeatEnabled = !!enabled;
+storageSet(localStorage, "daykeeper.heartbeat", this.heartbeatEnabled ? "1" : "0");
+return this.heartbeatEnabled;
 }
-  toggleHeartbeat() { return this.setHeartbeat(!this.heartbeatEnabled); }
-  setController(on) {
-  this.controller = !!on;
-  if (this.drone) this.drone.setGate(!this.controller);
+toggleHeartbeat() { return this.setHeartbeat(!this.heartbeatEnabled); }
+setController(on) {
+this.controller = !!on;
+if (this.drone) this.drone.setGate(!this.controller);
+this.gateIcaro(!this.controller && !this.muted);
 }
-  setScore(state) {
-  this.score = groupScore(state);
-  const window = round(num(state && state.window, 0));
-  const beat = ((round(num(state && state.beat, 0)) % 16) + 16) % 16;
-  this.stepSec = this.beatSync ? this.beatSync.interval / 1000 : 0.5;
-  if (!this.ctx) { this.scoreWindow = null; return; }
-  const now = this.ctx.currentTime;
-  if (this.scoreWindow === null) {
+setScore(state) {
+this.score = groupScore(state);
+const window = round(num(state && state.window, 0));
+const beat = ((round(num(state && state.beat, 0)) % 16) + 16) % 16;
+this.stepSec = this.beatSync ? this.beatSync.interval / 1000 : 0.5;
+if (!this.ctx) { this.scoreWindow = null; return; }
+const now = this.ctx.currentTime;
+if (this.scoreWindow === null) {
     this.scoreOrigin = now + 0.08 - beat * this.stepSec;
     this.scoreWindow = window;
     this.scheduledScore.clear();
-  } else if (window !== this.scoreWindow) {
+} else if (window !== this.scoreWindow) {
     const expected = this.scoreOrigin + (window - this.scoreWindow) * 16 * this.stepSec;
     if (Math.abs(now - (expected - beat * this.stepSec)) > 0.25) {
       this.scoreOrigin = now + 0.08 - beat * this.stepSec;
@@ -1118,13 +1134,13 @@ async unlock() {
     }
     this.scoreWindow = window;
     this.scheduledScore.clear();
-  }
 }
-  scheduleScore(now) {
-  if (!this.ctx || !this.score.size) return;
-  const step = this.stepSec || 0.5;
-  const base = Math.floor((now - this.scoreOrigin) / (16 * step));
-  for (const [seat, steps] of this.score) {
+}
+scheduleScore(now) {
+if (!this.ctx || !this.score.size) return;
+const step = this.stepSec || 0.5;
+const base = Math.floor((now - this.scoreOrigin) / (16 * step));
+for (const [seat, steps] of this.score) {
     for (const [phase, stone] of steps) {
       for (let cycle = base; cycle <= base + 1; cycle++) {
         const barStart = this.scoreOrigin + cycle * 16 * step;
@@ -1136,107 +1152,111 @@ async unlock() {
         this.playScheduled(stone, seat, when);
       }
     }
-  }
-  if (this.scheduledScore.size > 512) this.scheduledScore.clear();
 }
-  playScheduled(stone, seat, when) {
-  const info = this.seatInfo(seat);
-  this.playNote(stone, seat, info.biome, info.role, seat === this.mySeat, when);
+if (this.scheduledScore.size > 512) this.scheduledScore.clear();
 }
-  startScheduler() { if (this.scheduler !== null) return; this.scheduler = setInterval(() => this.scheduleTick(), 25); }
+playScheduled(stone, seat, when) {
+const info = this.seatInfo(seat);
+this.playNote(stone, seat, info.biome, info.role, seat === this.mySeat, when);
+}
+startScheduler() { if (this.scheduler !== null) return; this.scheduler = setInterval(() => this.scheduleTick(), 25); }
   scheduleTick() {
-  if (!this.ready || !this.visible || !this.beatSync) return;
-  if (!this.ctx || this.ctx.state !== "running") return;
-  if (this.controller) return;
-  this.scheduleScore(this.ctx.currentTime);
-  const beat = Math.floor(this.beatSync.phase(performance.now()));
-  if (beat === this.lastBeat) return;
-  this.lastBeat = beat;
-  if (this.heartbeatEnabled) this.playHeartbeat(this.wayeb);
-  if (this.wayeb && beat % 8 === 0) this.playShimmer();
-  if (this.score.size || this.habit || this.fracture || this.tier < 2) return;
-  this.chime(((beat % 16) + 16) % 16);
-  if (this.tier >= 3) this.euclidChime(((beat % 16) + 16) % 16);
+if (!this.ready || !this.visible || !this.beatSync) return;
+if (!this.ctx || this.ctx.state !== "running") return;
+if (this.controller) return;
+this.scheduleScore(this.ctx.currentTime);
+const beat = Math.floor(this.beatSync.phase(performance.now()));
+if (beat === this.lastBeat) return;
+this.lastBeat = beat;
+this.updateIcaro();
+this.playShacapa();
+if (this.heartbeatEnabled) this.playHeartbeat(this.wayeb);
+if (this.wayeb && beat % 8 === 0) this.playShimmer();
+if (this.score.size || this.habit || this.fracture || this.tier < 2) return;
+this.chime(((beat % 16) + 16) % 16);
+if (this.tier >= 3) this.euclidChime(((beat % 16) + 16) % 16);
 }
   playHeartbeat(isWayeb) {
-  if (!this.ready || !this.ctx || !this.master || this.muted || !this.heartbeatEnabled) return;
-  const now = this.ctx.currentTime;
-  const osc = this.ctx.createOscillator();
-  const gain = this.ctx.createGain();
-  osc.type = "sine";
-  const hz = PROTOCOL.heartbeat_hz;
-  osc.frequency.setValueAtTime(isWayeb ? 68 : hz[0], now);
-  osc.frequency.exponentialRampToValueAtTime(max(20, hz[1]), now + 0.14);
-  gain.gain.setValueAtTime(0.0001, now);
-  gain.gain.linearRampToValueAtTime(0.05, now + 0.015);
-  gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.18);
-  osc.connect(gain);
-  gain.connect(this.master);
-  osc.start(now);
-  osc.stop(now + 0.2);
-  osc.onended = () => { try { osc.disconnect(); gain.disconnect(); } catch(_){} };
+if (!this.ready || !this.ctx || !this.master || this.muted || !this.heartbeatEnabled) return;
+const now = this.ctx.currentTime;
+const osc = this.ctx.createOscillator();
+const gain = this.ctx.createGain();
+osc.type = "sine";
+const hz = PROTOCOL.heartbeat_hz;
+osc.frequency.setValueAtTime(isWayeb ? 68 : hz[0], now);
+osc.frequency.exponentialRampToValueAtTime(max(20, hz[1]), now + 0.14);
+gain.gain.setValueAtTime(0.0001, now);
+gain.gain.linearRampToValueAtTime(0.05, now + 0.015);
+gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.18);
+osc.connect(gain);
+gain.connect(this.master);
+osc.start(now);
+osc.stop(now + 0.2);
+osc.onended = () => { try { osc.disconnect(); gain.disconnect(); } catch(_){} };
 }
-  playShimmer() {
-  if (!this.ready || !this.ctx || !this.master || this.muted || !this.wayeb) return;
-  if (this.ctx.state !== "running" || !this.ancestor) return;
-  const motif = this.ancestor.motif;
-  if (!isArr(motif) || !motif.length) return;
-  const count = motif.length >= 2 ? 2 : 1;
-  for (let i = 0; i < count; i++) {
+playShimmer() {
+if (!this.ready || !this.ctx || !this.master || this.muted || !this.wayeb) return;
+if (this.ctx.state !== "running" || !this.ancestor) return;
+const motif = this.ancestor.motif;
+if (!isArr(motif) || !motif.length) return;
+const count = motif.length >= 2 ? 2 : 1;
+for (let i = 0; i < count; i++) {
     const midi = PROTOCOL.pentatonic_midi[clamp(round(num(motif[i], 0)), 0, 4)] + 12;
     this.spark(midiToHz(midi), 6, 0.018, 2.6, "sine");
-  }
 }
-  pruneVoices(now) {
-  this.voices = this.voices.filter((voice) => {
+}
+pruneVoices(now) {
+this.voices = this.voices.filter((voice) => {
     if (!voice || voice.stopAt <= now) { this.disposeVoice(voice); return false; }
     return true;
-  });
+});
 }
-  disposeVoice(voice) {
-  if (!voice || voice.closed) return;
-  voice.closed = true;
-  try { voice.gain.disconnect(); } catch(_){}
-  if (voice.panner) { try { voice.panner.disconnect(); } catch(_){} }
-  for (const osc of voice.oscillators || []) { try { osc.disconnect(); } catch(_){} }
-  for (const node of voice.extras || []) { try { node.disconnect(); } catch(_){} }
+disposeVoice(voice) {
+if (!voice || voice.closed) return;
+voice.closed = true;
+try { voice.gain.disconnect(); } catch(_){}
+if (voice.panner) { try { voice.panner.disconnect(); } catch(_){} }
+for (const osc of voice.oscillators || []) { try { osc.disconnect(); } catch(_){} }
+for (const node of voice.extras || []) { try { node.disconnect(); } catch(_){} }
+if (voice.vib && this.vib) { try { this.vib.disconnect(voice.vib); } catch(_){} }
 }
-  killVoice(voice) {
-  if (!voice) return;
-  const now = this.ctx ? this.ctx.currentTime : 0;
-  try { voice.gain.gain.cancelScheduledValues(now); voice.gain.gain.setTargetAtTime(0.0001, now, 0.02); } catch(_){}
-  for (const osc of voice.oscillators || []) { try { osc.stop(now + 0.04); } catch(_){} }
-  setTimeout(() => this.disposeVoice(voice), 80);
+killVoice(voice) {
+if (!voice) return;
+const now = this.ctx ? this.ctx.currentTime : 0;
+try { voice.gain.gain.cancelScheduledValues(now); voice.gain.gain.setTargetAtTime(0.0001, now, 0.02); } catch(_){}
+for (const osc of voice.oscillators || []) { try { osc.stop(now + 0.04); } catch(_){} }
+setTimeout(() => this.disposeVoice(voice), 80);
 }
   playNote(stone, seat, biome, role, isLocal, when = null) {
-  if (!this.ready || !this.ctx || !this.master) return;
-  if (!isLocal && this.controller) return;
-  if (this.ctx.state !== "running") return;
-  const index = clamp(round(num(stone, 0)), 0, 4);
-  const recipe = role === "trickster" ? VOICE_RECIPES.trickster : (VOICE_RECIPES[biome] || VOICE_RECIPES.river_clay);
-  const pitch = midiToHz(PROTOCOL.pentatonic_midi[index]);
-  const base = pitch * Math.pow(2, recipe.octave || 0);
-  const owner = isInt(seat) ? seat : 0;
-  const now = when == null ? this.ctx.currentTime + 0.003 : when;
-  this.pruneVoices(now);
-  while (this.voices.length >= this.maxVoices) this.killVoice(this.voices.shift());
-  const level = (isLocal ? 0.95 : 0.62) * 0.24 * this.voiceGain(owner) * recipe.level;
-  const out = this.ctx.createGain();
-  out.gain.setValueAtTime(0.0001, now);
-  out.gain.linearRampToValueAtTime(max(0.0002, level), now + recipe.attack);
-  out.gain.exponentialRampToValueAtTime(0.0001, now + recipe.attack + recipe.decay);
-  let panner = null;
-  if (this.ctx.createStereoPanner) {
+if (!this.ready || !this.ctx || !this.master) return;
+if (!isLocal && this.controller) return;
+if (this.ctx.state !== "running") return;
+const index = clamp(round(num(stone, 0)), 0, 4);
+const recipe = role === "trickster" ? VOICE_RECIPES.trickster : (VOICE_RECIPES[biome] || VOICE_RECIPES.river_clay);
+if (recipe.kind === "clay") return this.playVocal(index, isInt(seat) ? seat : 0, isLocal, when);
+const pitch = this.stoneHz(index);
+const base = pitch * Math.pow(2, recipe.octave || 0);
+const owner = isInt(seat) ? seat : 0;
+const now = when == null ? this.ctx.currentTime + 0.003 : when;
+this.pruneVoices(now);
+while (this.voices.length >= this.maxVoices) this.killVoice(this.voices.shift());
+const level = (isLocal ? 0.95 : 0.62) * 0.24 * this.voiceGain(owner) * recipe.level;
+const out = this.ctx.createGain();
+out.gain.setValueAtTime(0.0001, now);
+out.gain.linearRampToValueAtTime(max(0.0002, level), now + recipe.attack);
+out.gain.exponentialRampToValueAtTime(0.0001, now + recipe.attack + recipe.decay);
+let panner = null;
+if (this.ctx.createStereoPanner) {
     panner = this.ctx.createStereoPanner();
     panner.pan.value = clamp(cos(seatAngle(owner)), -0.85, 0.85);
     out.connect(panner);
     panner.connect(this.voiceBus);
-  } else {
+} else {
     out.connect(this.voiceBus);
-  }
-  const oscillators = [];
-  const extras = [];
-  if (recipe.kind === "clay") {
+}
+const oscillators = [];
+const extras = [];
+if (recipe.kind === "clay") {
     const osc = this.ctx.createOscillator();
     osc.type = "triangle";
     osc.frequency.setValueAtTime(base, now);
@@ -1252,7 +1272,7 @@ async unlock() {
     bodyGain.connect(out);
     oscillators.push(osc, body);
     extras.push(bodyGain);
-  } else if (recipe.kind === "fm") {
+} else if (recipe.kind === "fm") {
     const carrier = this.ctx.createOscillator();
     carrier.type = "sine";
     carrier.frequency.setValueAtTime(base * 2, now);
@@ -1267,7 +1287,7 @@ async unlock() {
     carrier.connect(out);
     oscillators.push(carrier, mod);
     extras.push(modGain);
-  } else if (recipe.kind === "marimba") {
+} else if (recipe.kind === "marimba") {
     const osc = this.ctx.createOscillator();
     osc.type = "sine";
     osc.frequency.setValueAtTime(base, now);
@@ -1282,7 +1302,7 @@ async unlock() {
     overGain.connect(out);
     oscillators.push(osc, overtone);
     extras.push(overGain);
-  } else {
+} else {
     const osc = this.ctx.createOscillator();
     osc.type = "triangle";
     osc.frequency.setValueAtTime(base * recipe.ratio * 0.94, now);
@@ -1290,69 +1310,75 @@ async unlock() {
     osc.frequency.exponentialRampToValueAtTime(base * recipe.ratio, now + 0.35);
     osc.connect(out);
     oscillators.push(osc);
-  }
-  const cents = this.detuneCents * (owner % 2 === 0 ? 1 : -1);
-  if (cents) {
+}
+const cents = this.detuneCents * (owner % 2 === 0 ? 1 : -1);
+if (cents) {
     for (const osc of oscillators) {
       try { osc.detune.setValueAtTime(cents, now); } catch(_){}
     }
-  }
-  const stopAt = now + recipe.attack + recipe.decay + 0.08;
-  for (const osc of oscillators) { osc.start(now); osc.stop(stopAt); }
-  const voice = { seat: owner, gain: out, panner, oscillators, extras, base: level, stopAt, closed: false };
-  const last = oscillators[oscillators.length - 1];
-  if (last) last.onended = () => this.disposeVoice(voice);
-  this.voices.push(voice);
 }
+const stopAt = now + recipe.attack + recipe.decay + 0.08;
+for (const osc of oscillators) { osc.start(now); osc.stop(stopAt); }
+const voice = { seat: owner, gain: out, panner, oscillators, extras, base: level, stopAt, closed: false };
+const last = oscillators[oscillators.length - 1];
+if (last) last.onended = () => this.disposeVoice(voice);
+this.voices.push(voice);
+}
+initIcaro(){const C=this.ctx,r=C.sampleRate,n=Math.floor(r*.4),b=C.createBuffer(1,n,r),d=b.getChannelData(0);let v=0;for(let i=0;i<n;i++){v=.35*v+.65*(Math.random()*2-1);d[i]=v;}this.leafBuf=b;this.theta=C.createOscillator();this.theta.frequency.value=5.5;this.thetaF=C.createGain();this.thetaF.gain.value=16;this.thetaA=C.createGain();this.thetaA.gain.value=.22;this.theta.connect(this.thetaF);this.thetaF.connect(this.drone.filter.frequency);this.theta.connect(this.thetaA);this.thetaA.connect(this.drone.amp.gain);this.theta.start();this.vib=C.createOscillator();this.vib.frequency.value=5.2;this.vib.start();this.gateIcaro(!this.controller&&!this.muted)}
+gateIcaro(on){if(!this.ctx||!this.thetaF)return;const t=this.ctx.currentTime;this.thetaF.gain.setTargetAtTime(on?16:0,t,.12);this.thetaA.gain.setTargetAtTime(on?0.22:0,t,.12)}
+stoneHz(stone){const m=PROTOCOL.pentatonic_midi[clamp(round(num(stone,0)),0,4)],d=m-PROTOCOL.pentatonic_midi[0],o=Math.floor(d/12),s=((d%12)+12)%12,e=midiToHz(m),j=midiToHz(PROTOCOL.pentatonic_midi[0])*Math.pow(2,o)*JI12[s];return e+(j-e)*this.jiMix}
+updateIcaro(){if(!this.ctx||!this.theta)return;const f=1/(this.stepSec||0.5);let h=Math.max(2,Math.round(5.5/f))*f;if(h<4.5||h>6.8)h=5.5;this.theta.frequency.setTargetAtTime(h,this.ctx.currentTime,0.2)}
+playShacapa(){if(this.controller||this.muted||!this.leafBuf||!this.shacAmt||!this.ctx)return;const C=this.ctx,p=this.beatSync?(((Math.floor(this.beatSync.phase(performance.now()))%16)+16)%16):0,flick=(p&3)===0,sw=!flick&&(p&1)===1;if(!flick&&!sw)return;const now=C.currentTime,dur=flick?0.085:0.055,start=Math.max(now,now+(sw?(((p*7)%11)-5)/1000:0)),src=C.createBufferSource(),f=C.createBiquadFilter(),g=C.createGain();src.buffer=this.leafBuf;f.type="bandpass";f.frequency.setValueAtTime(flick?2400:4800,start);f.frequency.exponentialRampToValueAtTime(flick?4600:3000,start+dur);f.Q.value=flick?2.6:3.2;g.gain.setValueAtTime(.0001,start);g.gain.linearRampToValueAtTime(this.shacAmt*(flick?0.055:0.035),start+.007);g.gain.exponentialRampToValueAtTime(.0001,start+dur);src.connect(f);f.connect(g);g.connect(this.reverb.input);let tail=g;if(C.createStereoPanner){const pan=C.createStereoPanner();pan.pan.value=clamp(cos(seatAngle(p%7)),-.85,.85);g.connect(pan);tail=pan}tail.connect(this.master);src.start(start,(p*.03)%0.36,dur+0.01);src.onended=()=>{for(const x of[src,f,g,tail]){try{x.disconnect()}catch(_){}}}}
+playVocal(stone,seat,isLocal,when=null){if(!this.ready||!this.ctx||!this.master||!this.vib)return;if(!isLocal&&this.controller)return;if(this.ctx.state!=="running")return;const C=this.ctx,i=clamp(round(num(stone,0)),0,4),o=isInt(seat)?seat:0,b=this.stoneHz(i),now=when==null?C.currentTime+0.003:when,dur=this.wayeb?0.52:0.34;this.pruneVoices(now);while(this.voices.length>=this.maxVoices)this.killVoice(this.voices.shift());const k=clamp((this.dEff-1)/3,0,1),a=clamp((this.alphaValue-.72)/.48,0,1),v=clamp((k*.75+.25*a)*3,0,3),ix=Math.min(2,Math.floor(v)),fx=v-ix,f1=lerp(FORMANTS[ix][0],FORMANTS[ix+1][0],fx),f2=lerp(FORMANTS[ix][1],FORMANTS[ix+1][1],fx),lv=(isLocal?0.95:0.62)*.24*this.voiceGain(o),out=C.createGain();out.gain.setValueAtTime(.0001,now);out.gain.linearRampToValueAtTime(max(.0002,lv),now+.03);out.gain.exponentialRampToValueAtTime(.0001,now+dur);const pn=C.createStereoPanner?C.createStereoPanner():null;if(pn){pn.pan.value=clamp(cos(seatAngle(o)),-.85,.85);out.connect(pn);pn.connect(this.voiceBus)}else out.connect(this.voiceBus);const saw=C.createOscillator(),tri=C.createOscillator(),sg=C.createGain(),tg=C.createGain(),b1=C.createBiquadFilter(),b2=C.createBiquadFilter(),g2=C.createGain();saw.type="sawtooth";tri.type="triangle";sg.gain.value=.28;tg.gain.value=.72;b1.type="bandpass";b2.type="bandpass";b1.Q.value=5.5;b2.Q.value=7.5;b1.frequency.setValueAtTime(max(20,f1),now);b2.frequency.setValueAtTime(max(20,f2),now);g2.gain.value=.65;saw.connect(sg);tri.connect(tg);sg.connect(b1);sg.connect(b2);tg.connect(b1);tg.connect(b2);b1.connect(out);b2.connect(g2);g2.connect(out);const pv=this.prevPitch[o]||b,sm=clamp(12*Math.log2(b/pv),-5,5);const st=Math.max(20,b*Math.pow(2,-sm/12));for(const x of[saw,tri]){x.frequency.setValueAtTime(st,now);x.frequency.exponentialRampToValueAtTime(b,now+.075);if(dur>=0.42)x.frequency.exponentialRampToValueAtTime(b*.94,now+dur)}this.prevPitch[o]=b;const c=this.detuneCents*(o%2===0?1:-1),vg=C.createGain();vg.gain.value=6;this.vib.connect(vg);vg.connect(saw.detune);vg.connect(tri.detune);if(c){saw.detune.setValueAtTime(c,now);tri.detune.setValueAtTime(c,now)}saw.start(now);tri.start(now);saw.stop(now+dur+.05);tri.stop(now+dur+.05);const voice={seat:o,gain:out,panner:pn,oscillators:[saw,tri],extras:[sg,tg,b1,b2,g2,vg],base:lv,stopAt:now+dur+.06,closed:false,vib:vg};saw.onended=()=>{try{this.vib.disconnect(vg)}catch(_){}this.disposeVoice(voice)};this.voices.push(voice)}
   spark(hz, seat, level, decay, type) {
-  if (!this.ready || !this.ctx || !this.master) return;
-  const now = this.ctx.currentTime + 0.003;
-  const span = max(0.05, num(decay, 0.3));
-  const osc = this.ctx.createOscillator();
-  osc.type = type || "sine";
-  osc.frequency.setValueAtTime(max(30, num(hz, 220)), now);
-  const gain = this.ctx.createGain();
-  gain.gain.setValueAtTime(0.0001, now);
-  gain.gain.exponentialRampToValueAtTime(max(0.0002, num(level, 0.05) * this.voiceGain(seat)), now + 0.01);
-  gain.gain.exponentialRampToValueAtTime(0.0001, now + span);
-  let node = gain;
-  let panner = null;
-  if (this.ctx.createStereoPanner) {
+if (!this.ready || !this.ctx || !this.master) return;
+const now = this.ctx.currentTime + 0.003;
+const span = max(0.05, num(decay, 0.3));
+const osc = this.ctx.createOscillator();
+osc.type = type || "sine";
+osc.frequency.setValueAtTime(max(30, num(hz, 220)), now);
+const gain = this.ctx.createGain();
+gain.gain.setValueAtTime(0.0001, now);
+gain.gain.exponentialRampToValueAtTime(max(0.0002, num(level, 0.05) * this.voiceGain(seat)), now + 0.01);
+gain.gain.exponentialRampToValueAtTime(0.0001, now + span);
+let node = gain;
+let panner = null;
+if (this.ctx.createStereoPanner) {
     panner = this.ctx.createStereoPanner();
     panner.pan.value = clamp(cos(seatAngle(seat)), -0.85, 0.85);
     gain.connect(panner);
     node = panner;
-  }
-  node.connect(this.voiceBus);
-  osc.connect(gain);
-  osc.start(now);
-  osc.stop(now + span + 0.05);
-  osc.onended = () => {
+}
+node.connect(this.voiceBus);
+osc.connect(gain);
+osc.start(now);
+osc.stop(now + span + 0.05);
+osc.onended = () => {
     try { osc.disconnect(); gain.disconnect(); } catch(_){}
     if (panner) { try { panner.disconnect(); } catch(_){} }
-  };
+};
 }
-  playIncoming(stone, seat) {
-  const info = this.seatInfo(seat);
-  this.playNote(stone, seat, info.biome, info.role, false);
+playIncoming(stone, seat) {
+const info = this.seatInfo(seat);
+this.playNote(stone, seat, info.biome, info.role, false);
 }
-  playLocal(stone) { this.playNote(stone, this.mySeat, this.myBiome, this.myRole, true); }
+playLocal(stone) { this.playNote(stone, this.mySeat, this.myBiome, this.myRole, true); }
   playInterlock(fromSeat, toSeat, fromStone, toStone) {
-  if (this.controller) return;
-  if (!this.ready || this.habit || this.fracture) return;
-  const step = (num(toStone, 0) - num(fromStone, 0) + 5) % 5;
-  if (step !== 2 && step !== 3) return;
-  const stone = clamp(round(num(toStone, 0)), 0, 4);
-  const base = midiToHz(PROTOCOL.pentatonic_midi[stone]);
-  this.spark(base * (step === 2 ? 1.5 : 2), toSeat, 0.09, 0.7, "sine");
+if (this.controller) return;
+if (!this.ready || this.habit || this.fracture) return;
+const step = (num(toStone, 0) - num(fromStone, 0) + 5) % 5;
+if (step !== 2 && step !== 3) return;
+const stone = clamp(round(num(toStone, 0)), 0, 4);
+const base = midiToHz(PROTOCOL.pentatonic_midi[stone]);
+this.spark(base * (step === 2 ? 1.5 : 2), toSeat, 0.09, 0.7, "sine");
 }
   gdd(stone, octave = 0) {
-  return midiToHz(PROTOCOL.pentatonic_midi[clamp(round(num(stone, 0)), 0, 4)]) * Math.pow(2, octave);
+return midiToHz(PROTOCOL.pentatonic_midi[clamp(round(num(stone, 0)), 0, 4)]) * Math.pow(2, octave);
 }
-  chord(freqs, level, decay, spacing = 0.06, type = "sine") {
-  if (!this.ready || !this.ctx || !this.voiceBus || this.muted) return;
-  const now = this.ctx.currentTime;
-  freqs.forEach((freq, index) => {
+chord(freqs, level, decay, spacing = 0.06, type = "sine") {
+if (!this.ready || !this.ctx || !this.voiceBus || this.muted) return;
+const now = this.ctx.currentTime;
+freqs.forEach((freq, index) => {
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
     osc.type = type;
@@ -1366,13 +1392,13 @@ async unlock() {
     osc.start(start);
     osc.stop(start + decay + 0.05);
     osc.onended = () => { try { osc.disconnect(); gain.disconnect(); } catch(_){} };
-  });
+});
 }
   playRitual(type) {
-  if (!this.ready || this.muted || this.controller) return;
-  if (type === "feast" || type === "relief") {
+if (!this.ready || this.muted || this.controller) return;
+if (type === "feast" || type === "relief") {
     this.chord([this.gdd(0), this.gdd(2), this.gdd(3), this.gdd(4)], 0.1, 1.4, 0.06);
-  } else if (type === "drought") {
+} else if (type === "drought") {
     const now = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
@@ -1387,77 +1413,77 @@ async unlock() {
     osc.start(now);
     osc.stop(now + 1.2);
     osc.onended = () => { try { osc.disconnect(); gain.disconnect(); } catch(_){} };
-  } else if (type === "bridge") {
+} else if (type === "bridge") {
     this.chord([this.gdd(3, 0), this.gdd(1, 1)], 0.1, 1.0, 0.02, "triangle");
-  } else if (type === "mirror") {
+} else if (type === "mirror") {
     this.chord([this.gdd(3, 0), this.gdd(2, 0), this.gdd(4, 0)], 0.09, 0.9, 0.08);
-  } else if (type === "covenant") {
+} else if (type === "covenant") {
     this.chord([this.gdd(2, -1), this.gdd(0, 0), this.gdd(0, 1), this.gdd(3, 1)], 0.1, 2.4, 0.04);
-  } else if (type === "kiln") {
+} else if (type === "kiln") {
     this.chord([this.gdd(0, -1), this.gdd(3, -1), this.gdd(0, 0), this.gdd(3, 0), this.gdd(0, 1), this.gdd(3, 1)], 0.09, 4.2, 0.05);
-  }
+}
 }
   playGlyph(intent, seat) {
-  if (!this.ready || this.habit) return;
-  const motif = PROTOCOL.glyph_motifs[intent] || [0, 2, 4, 1];
-  const owner = isInt(seat) ? seat : this.mySeat;
-  const info = this.seatInfo(owner);
-  motif.forEach((stone, index) => {
+if (!this.ready || this.habit) return;
+const motif = PROTOCOL.glyph_motifs[intent] || [0, 2, 4, 1];
+const owner = isInt(seat) ? seat : this.mySeat;
+const info = this.seatInfo(owner);
+motif.forEach((stone, index) => {
     setTimeout(() => this.playNote(stone, owner, info.biome, info.role, false), index * 70);
-  });
+});
 }
-  thud() {
-  if (!this.ready) return;
-  this.spark(92, this.mySeat, 0.08, 0.16, "sine");
-  this.spark(61, this.mySeat, 0.06, 0.22, "triangle");
+thud() {
+if (!this.ready) return;
+this.spark(92, this.mySeat, 0.08, 0.16, "sine");
+this.spark(61, this.mySeat, 0.06, 0.22, "triangle");
 }
-  gong() { this.playRitual("kiln"); }
-  feast() { this.playRitual("feast"); }
-  warning() { this.playRitual("drought"); }
-  bridge() { this.playRitual("bridge"); }
-  mirror() { this.playRitual("mirror"); }
-  relief() { this.playRitual("relief"); }
+gong() { this.playRitual("kiln"); }
+feast() { this.playRitual("feast"); }
+warning() { this.playRitual("drought"); }
+bridge() { this.playRitual("bridge"); }
+mirror() { this.playRitual("mirror"); }
+relief() { this.playRitual("relief"); }
   fracture() {
-  if (!this.ready) return;
-  if (this.controller) return;
-  this.noise(0.22, 0.14);
-  this.spark(74, 6, 0.06, 0.3, "sawtooth");
+if (!this.ready) return;
+if (this.controller) return;
+this.noise(0.22, 0.14);
+this.spark(74, 6, 0.06, 0.3, "sawtooth");
 }
   noise(duration = 0.2, level = 0.12) {
-  if (!this.ready || !this.ctx || !this.voiceBus) return;
-  const length = max(1, Math.floor(this.ctx.sampleRate * duration));
-  const buffer = this.ctx.createBuffer(1, length, this.ctx.sampleRate);
-  const data = buffer.getChannelData(0);
-  for (let i = 0; i < length; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / length);
-  const source = this.ctx.createBufferSource();
-  source.buffer = buffer;
-  const filter = this.ctx.createBiquadFilter();
-  filter.type = "bandpass";
-  filter.frequency.value = 800 + Math.random() * 1400;
-  filter.Q.value = 1.1;
-  const gain = this.ctx.createGain();
-  gain.gain.value = level;
-  source.connect(filter);
-  filter.connect(gain);
-  gain.connect(this.voiceBus);
-  source.start();
-  source.onended = () => { try { source.disconnect(); filter.disconnect(); gain.disconnect(); } catch(_){} };
+if (!this.ready || !this.ctx || !this.voiceBus) return;
+const length = max(1, Math.floor(this.ctx.sampleRate * duration));
+const buffer = this.ctx.createBuffer(1, length, this.ctx.sampleRate);
+const data = buffer.getChannelData(0);
+for (let i = 0; i < length; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / length);
+const source = this.ctx.createBufferSource();
+source.buffer = buffer;
+const filter = this.ctx.createBiquadFilter();
+filter.type = "bandpass";
+filter.frequency.value = 800 + Math.random() * 1400;
+filter.Q.value = 1.1;
+const gain = this.ctx.createGain();
+gain.gain.value = level;
+source.connect(filter);
+filter.connect(gain);
+gain.connect(this.voiceBus);
+source.start();
+source.onended = () => { try { source.disconnect(); filter.disconnect(); gain.disconnect(); } catch(_){} };
 }
-  chime(index) {
-  const stone = ((index % 5) + 5) % 5;
-  this.spark(this.gdd(stone, 1), index % 7, 0.045, 0.35, "sine");
+chime(index) {
+const stone = ((index % 5) + 5) % 5;
+this.spark(this.gdd(stone, 1), index % 7, 0.045, 0.35, "sine");
 }
-  euclidChime(index) {
-  if (this.euclidA[index % 8]) this.spark(this.gdd(index % 5, 2), index % 7, 0.03, 0.4, "sine");
-  if (index % 2 === 0 && this.euclidB[index % 12]) this.spark(this.gdd((index + 2) % 5, 1.5), (index + 3) % 7, 0.025, 0.5, "triangle");
+euclidChime(index) {
+if (this.euclidA[index % 8]) this.spark(this.gdd(index % 5, 2), index % 7, 0.03, 0.4, "sine");
+if (index % 2 === 0 && this.euclidB[index % 12]) this.spark(this.gdd((index + 2) % 5, 1.5), (index + 3) % 7, 0.025, 0.5, "triangle");
 }
-  close() {
-  if (this.scheduler !== null) { clearInterval(this.scheduler); this.scheduler = null; }
-  if (this.drone) this.drone.close();
-  for (const voice of this.voices) this.disposeVoice(voice);
-  this.voices = [];
-  if (this.ctx) { try { this.ctx.close(); } catch(_){} this.ctx = null; }
-  this.ready = false;
+close() {
+if (this.scheduler !== null) { clearInterval(this.scheduler); this.scheduler = null; }
+if (this.drone) this.drone.close();
+for (const voice of this.voices) this.disposeVoice(voice);
+this.voices = [];
+if (this.ctx) { try { this.ctx.close(); } catch(_){} this.ctx = null; }
+this.ready = false;
 }
 }
 function glyphColor(intent) {
@@ -1469,51 +1495,51 @@ return [123, 136, 255];
 }
 
 class StageRenderer {
-  constructor(canvas, beatSync) {
-  this.canvas = canvas;
-  this.ctx = canvas.getContext("2d");
-  this.beat = beatSync;
-  this.dpr = 1; this.w = 1; this.h = 1; this.layout = null;
-  this.state = null; this.selfSeat = null;
-  this.beads = {}; this.ripples = []; this.travels = []; this.sparks = []; this.flares = [];
-  this.mandalaEnergy = new Float32Array(16); this.seatPulse = new Array(7).fill(0);
-  this.warnUntil = {}; this.fractureAt = 0; this.worldPulseAt = 0; this.lastSurplus = {};
-  this.score = new Map(); this.drafts = new Map(); this.staged = new Map();
-  this.activeStone = 0; this.armedGlyph = null; this.phi = 0; this.habitBreak = 0;
-  this.imprints = []; this.tabletGrid = null; this.tabletAt = 0; this.lastPatternWindow = null;
-  this.tricksterAt = 0; this.lastCovenants = 0; this.harmonyBloomAt = 0;
-  this.resizeCanvas();
+constructor(canvas, beatSync) {
+this.canvas = canvas;
+this.ctx = canvas.getContext("2d");
+this.beat = beatSync;
+this.dpr = 1; this.w = 1; this.h = 1; this.layout = null;
+this.state = null; this.selfSeat = null;
+this.beads = {}; this.ripples = []; this.travels = []; this.sparks = []; this.flares = [];
+this.mandalaEnergy = new Float32Array(16); this.seatPulse = new Array(7).fill(0);
+this.warnUntil = {}; this.fractureAt = 0; this.worldPulseAt = 0; this.lastSurplus = {};
+this.score = new Map(); this.drafts = new Map(); this.staged = new Map();
+this.activeStone = 0; this.armedGlyph = null; this.phi = 0; this.habitBreak = 0;
+this.imprints = []; this.tabletGrid = null; this.tabletAt = 0; this.lastPatternWindow = null;
+this.tricksterAt = 0; this.lastCovenants = 0; this.harmonyBloomAt = 0;
+this.resizeCanvas();
 }
   resizeCanvas() {
-  const rect = this.canvas.getBoundingClientRect();
-  this.dpr = Math.min(window.devicePixelRatio, 2) || 1;
-  this.w = max(1, rect.width || innerWidth || 1);
-  this.h = max(1, rect.height || innerHeight || 1);
-  this.canvas.width = round(this.w * this.dpr);
-  this.canvas.height = round(this.h * this.dpr);
-  if (this.ctx) this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-  const hud = document.querySelector(".top-hud");
-  const dock = document.querySelector(".bottom-dock");
-  const hudBottom = hud ? max(0, hud.getBoundingClientRect().bottom - rect.top) : 56;
-  const stage = STAGE || document.body.classList.contains("stage-mode");
-  const dockTop = !stage && dock ? dock.getBoundingClientRect().top - rect.top : this.h - 24;
-  const topBound = stage ? hudBottom + 12 : Math.min(this.h * 0.30, hudBottom + 12);
-  const bottomBound = stage ? this.h - 24 : Math.min(this.h, max(topBound + 160, dockTop - 14));
-  const cx = this.w / 2;
-  const cy = topBound + (bottomBound - topBound) * 0.5;
-  const Rmax = Math.min(this.w / 2 - 24, (bottomBound - topBound) / 2 - 18);
-  const cap = stage ? max(118, Math.min(this.h * 0.36, this.w * 0.20)) : 205;
-  const R_h = clamp(Math.min(Rmax / 1.32, cap), 118, cap);
-  this.layout = {
+const rect = this.canvas.getBoundingClientRect();
+this.dpr = Math.min(window.devicePixelRatio, 2) || 1;
+this.w = max(1, rect.width || innerWidth || 1);
+this.h = max(1, rect.height || innerHeight || 1);
+this.canvas.width = round(this.w * this.dpr);
+this.canvas.height = round(this.h * this.dpr);
+if (this.ctx) this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+const hud = document.querySelector(".top-hud");
+const dock = document.querySelector(".bottom-dock");
+const hudBottom = hud ? max(0, hud.getBoundingClientRect().bottom - rect.top) : 56;
+const stage = STAGE || document.body.classList.contains("stage-mode");
+const dockTop = !stage && dock ? dock.getBoundingClientRect().top - rect.top : this.h - 24;
+const topBound = stage ? hudBottom + 12 : Math.min(this.h * 0.30, hudBottom + 12);
+const bottomBound = stage ? this.h - 24 : Math.min(this.h, max(topBound + 160, dockTop - 14));
+const cx = this.w / 2;
+const cy = topBound + (bottomBound - topBound) * 0.5;
+const Rmax = Math.min(this.w / 2 - 24, (bottomBound - topBound) / 2 - 18);
+const cap = stage ? max(118, Math.min(this.h * 0.36, this.w * 0.20)) : 205;
+const R_h = clamp(Math.min(Rmax / 1.32, cap), 118, cap);
+this.layout = {
     cx, cy, R_h, inner: R_h * 0.56, arcR: R_h * 1.22, seatR: R_h * 1.08,
     haloR: R_h * 1.32, topBound, bottomBound, hudBottom, dockTop,
-  };
+};
 }
   setState(state) {
-  const previous = this.state;
-  this.state = state;
-  this.setScore(state);
-  if (previous && previous.biomes && state && state.biomes) {
+const previous = this.state;
+this.state = state;
+this.setScore(state);
+if (previous && previous.biomes && state && state.biomes) {
     for (const metaKey of BIOME_KEYS) {
       const before = previous.biomes.find((item) => item && item.name === metaKey);
       const after = state.biomes.find((item) => item && item.name === metaKey);
@@ -1522,11 +1548,11 @@ class StageRenderer {
         this.spawnSpark(0.5 * (meta.start + meta.end), GOLD);
       }
     }
-  }
-  this.syncBeads();
 }
-  syncBeads() {
-  for (const key of BIOME_KEYS) {
+this.syncBeads();
+}
+syncBeads() {
+for (const key of BIOME_KEYS) {
     const data = this.state && isArr(this.state.biomes)
       ? this.state.biomes.find((item) => item && item.name === key) : null;
     const surplus = data ? clamp(num(data.surplus, 0), 0, 1) : 0;
@@ -1537,121 +1563,121 @@ class StageRenderer {
       beads.push({ t: Math.random(), speed: 0.04 + Math.random() * 0.05, offset: (Math.random() - 0.5) * 14, size: 2.2 + Math.random() * 2.2 });
     }
     if (beads.length > target) beads.length = target;
-  }
 }
-  seatPoint(seat) {
-  const angle = seatAngle(seat);
-  return { x: this.layout.cx + cos(angle) * this.layout.seatR, y: this.layout.cy + sin(angle) * this.layout.seatR, angle };
 }
-  setSelf(seat) { this.selfSeat = isInt(seat) ? seat : null; }
-  setScore(state) {
-  const grouped = groupScore(state);
-  const source = state && isArr(state.score) ? state.score : [];
-  this.score = grouped;
-  const window = round(num(state && state.window, 0));
-  const seatSix = state && isArr(state.seats) ? state.seats.find((item) => item && item.seat === 6) : null;
-  const auto = grouped.has(6) && !(seatSix && seatSix.connected);
-  if (auto && window !== this.lastPatternWindow) {
+seatPoint(seat) {
+const angle = seatAngle(seat);
+return { x: this.layout.cx + cos(angle) * this.layout.seatR, y: this.layout.cy + sin(angle) * this.layout.seatR, angle };
+}
+setSelf(seat) { this.selfSeat = isInt(seat) ? seat : null; }
+setScore(state) {
+const grouped = groupScore(state);
+const source = state && isArr(state.score) ? state.score : [];
+this.score = grouped;
+const window = round(num(state && state.window, 0));
+const seatSix = state && isArr(state.seats) ? state.seats.find((item) => item && item.seat === 6) : null;
+const auto = grouped.has(6) && !(seatSix && seatSix.connected);
+if (auto && window !== this.lastPatternWindow) {
     this.tricksterAt = performance.now();
     this.pulseSeat(6);
     this.ripples.push({ seat: 6, r: 12, maxR: 92, alpha: 0.82, color: TRICKSTER });
     this.ripples = this.ripples.slice(-24);
-  }
-  if (this.lastPatternWindow !== null && window !== this.lastPatternWindow) {
+}
+if (this.lastPatternWindow !== null && window !== this.lastPatternWindow) {
     this.imprints.push({ steps: source.map((item) => [item[0], item[1], item[2]]), at: performance.now() });
     this.imprints = this.imprints.slice(-4);
-  }
-  this.lastPatternWindow = window;
 }
-  setDrafts(drafts) { this.drafts = drafts instanceof Map ? drafts : new Map(); }
-  setStaged(staged) { this.staged = staged instanceof Map ? staged : new Map(); }
-  hitHorizon(clientX, clientY) {
-  if (!this.layout) return null;
-  const rect = this.canvas.getBoundingClientRect();
-  const x = clientX - rect.left;
-  const y = clientY - rect.top;
-  const dx = x - this.layout.cx;
-  const dy = y - this.layout.cy;
-  const r = Math.hypot(dx, dy);
-  if (r < this.layout.inner - 10 || r > this.layout.R_h + 10) return null;
-  const angle = (Math.atan2(dy, dx) + Math.PI / 2 + TAU) % TAU;
-  return Math.floor(angle / (TAU / 16)) % 16;
+this.lastPatternWindow = window;
 }
-  tablet(frame) {
-  if (!frame || !isArr(frame.grid) || frame.grid.length !== 16) return;
-  if (!frame.grid.every((row) => isArr(row) && row.length === 16)) return;
-  this.tabletGrid = frame.grid;
-  this.tabletAt = performance.now();
+setDrafts(drafts) { this.drafts = drafts instanceof Map ? drafts : new Map(); }
+setStaged(staged) { this.staged = staged instanceof Map ? staged : new Map(); }
+hitHorizon(clientX, clientY) {
+if (!this.layout) return null;
+const rect = this.canvas.getBoundingClientRect();
+const x = clientX - rect.left;
+const y = clientY - rect.top;
+const dx = x - this.layout.cx;
+const dy = y - this.layout.cy;
+const r = Math.hypot(dx, dy);
+if (r < this.layout.inner - 10 || r > this.layout.R_h + 10) return null;
+const angle = (Math.atan2(dy, dx) + Math.PI / 2 + TAU) % TAU;
+return Math.floor(angle / (TAU / 16)) % 16;
 }
-  pulseSeat(seat) { if (isInt(seat) && seat >= 0 && seat < 7) this.seatPulse[seat] = 1; }
-  note(seat, stone, phase) {
-  if (!isInt(seat)) return;
-  this.pulseSeat(seat);
-  this.mandalaEnergy[(clamp(round(num(stone, 0)), 0, 4) * 3 + seat) % 16] = 1;
-  this.ripples.push({ seat, r: 12, maxR: 95 + (this.state && this.state.circle ? this.state.circle.phase_coherence : 0) * 45, alpha: 0.85, color: biomeMeta(seatBiome(seat)).rgb });
-  this.ripples = this.ripples.slice(-24);
+tablet(frame) {
+if (!frame || !isArr(frame.grid) || frame.grid.length !== 16) return;
+if (!frame.grid.every((row) => isArr(row) && row.length === 16)) return;
+this.tabletGrid = frame.grid;
+this.tabletAt = performance.now();
 }
-  flare(fromSeat, toSeat, weight, complementary) {
-  this.flares.push({ from: fromSeat, to: toSeat, start: performance.now(), life: 650, color: complementary ? GOLD : [220, 195, 130] });
-  this.flares = this.flares.slice(-12);
+pulseSeat(seat) { if (isInt(seat) && seat >= 0 && seat < 7) this.seatPulse[seat] = 1; }
+note(seat, stone, phase) {
+if (!isInt(seat)) return;
+this.pulseSeat(seat);
+this.mandalaEnergy[(clamp(round(num(stone, 0)), 0, 4) * 3 + seat) % 16] = 1;
+this.ripples.push({ seat, r: 12, maxR: 95 + (this.state && this.state.circle ? this.state.circle.phase_coherence : 0) * 45, alpha: 0.85, color: biomeMeta(seatBiome(seat)).rgb });
+this.ripples = this.ripples.slice(-24);
 }
-  spawnWave(from, to, color) {
-  if (!isInt(from) || !isInt(to) || from === to) return;
-  this.travels.push({ from, to, t: 0, color });
-  this.travels = this.travels.slice(-18);
+flare(fromSeat, toSeat, weight, complementary) {
+this.flares.push({ from: fromSeat, to: toSeat, start: performance.now(), life: 650, color: complementary ? GOLD : [220, 195, 130] });
+this.flares = this.flares.slice(-12);
 }
-  spawnSpark(angle, color) {
-  this.sparks.push({ angle, dr: 0, alpha: 0.85, color });
-  this.sparks = this.sparks.slice(-40);
+spawnWave(from, to, color) {
+if (!isInt(from) || !isInt(to) || from === to) return;
+this.travels.push({ from, to, t: 0, color });
+this.travels = this.travels.slice(-18);
 }
-  glyph(frame) {
-  if (!frame || typeof frame.intent !== "string") return;
-  const seat = isInt(frame.seat) ? frame.seat : this.selfSeat;
-  const intent = frame.intent;
-  const target = typeof frame.target === "string" ? frame.target : null;
-  const color = glyphColor(intent);
-  const state = this.state;
-  if (intent === "request_bridge" && state && state.trust && state.trust.circle && isArr(state.trust.circle.weakest)) {
+spawnSpark(angle, color) {
+this.sparks.push({ angle, dr: 0, alpha: 0.85, color });
+this.sparks = this.sparks.slice(-40);
+}
+glyph(frame) {
+if (!frame || typeof frame.intent !== "string") return;
+const seat = isInt(frame.seat) ? frame.seat : this.selfSeat;
+const intent = frame.intent;
+const target = typeof frame.target === "string" ? frame.target : null;
+const color = glyphColor(intent);
+const state = this.state;
+if (intent === "request_bridge" && state && state.trust && state.trust.circle && isArr(state.trust.circle.weakest)) {
     const left = seatIndexFromName(state.trust.circle.weakest[0]);
     const right = seatIndexFromName(state.trust.circle.weakest[1]);
     if (left !== null && right !== null) { this.spawnWave(left, right, color); this.spawnWave(right, left, color); }
-  }
-  const targetSeats = state && isArr(state.seats)
+}
+const targetSeats = state && isArr(state.seats)
     ? state.seats.filter((item) => item && item.biome === target && item.seat !== seat).map((item) => item.seat)
     : [];
-  if (targetSeats.length) targetSeats.forEach((to) => this.spawnWave(seat, to, color));
-  else if (intent === "call_mirror") this.spawnWave(seat, 6, color);
-  else if (intent === "propose_covenant") for (let to = 0; to < 7; to++) this.spawnWave(seat, to, color);
-  if (intent === "call_mirror") this.pulseSeat(6);
-  if (intent === "warn_drought" && target) this.warnUntil[target] = performance.now() + 1400;
-  if (intent === "offer_feast" || intent === "propose_covenant") this.worldPulseAt = performance.now();
+if (targetSeats.length) targetSeats.forEach((to) => this.spawnWave(seat, to, color));
+else if (intent === "call_mirror") this.spawnWave(seat, 6, color);
+else if (intent === "propose_covenant") for (let to = 0; to < 7; to++) this.spawnWave(seat, to, color);
+if (intent === "call_mirror") this.pulseSeat(6);
+if (intent === "warn_drought" && target) this.warnUntil[target] = performance.now() + 1400;
+if (intent === "offer_feast" || intent === "propose_covenant") this.worldPulseAt = performance.now();
 }
-  event(event) {
-  if (!event || typeof event.kind !== "string") return;
-  const detail = event.detail && typeof event.detail === "object" ? event.detail : {};
-  if (event.kind === "warning") {
+event(event) {
+if (!event || typeof event.kind !== "string") return;
+const detail = event.detail && typeof event.detail === "object" ? event.detail : {};
+if (event.kind === "warning") {
     const biome = String(detail.biome || "");
     if (biome) this.warnUntil[biome] = performance.now() + 1400;
     this.spawnSpark(-1.0, DANGER);
-  } else if (event.kind === "fracture") {
+} else if (event.kind === "fracture") {
     this.fractureAt = performance.now();
     this.spawnSpark(-0.4, DANGER); this.spawnSpark(0.4, DANGER);
-  } else if (event.kind === "feast" || event.kind === "relief") {
+} else if (event.kind === "feast" || event.kind === "relief") {
     this.worldPulseAt = performance.now();
-  } else if (event.kind === "bridge" || event.kind === "mirror" || event.kind === "covenant") {
+} else if (event.kind === "bridge" || event.kind === "mirror" || event.kind === "covenant") {
     this.worldPulseAt = performance.now();
-  }
 }
-  draw(now, dt) {
-  if (!this.ctx || !this.layout) return;
-  this.ctx.clearRect(0, 0, this.w, this.h);
-  this.drawBackground(now);
-  this.drawBiomes(now, dt);
-  this.drawTrust(now);
-  this.drawFractal(now, dt);
-  this.drawHorizon(now, dt);
-  this.drawSeats(now, dt);
-  this.drawEffects(now, dt);
+}
+draw(now, dt) {
+if (!this.ctx || !this.layout) return;
+this.ctx.clearRect(0, 0, this.w, this.h);
+this.drawBackground(now);
+this.drawBiomes(now, dt);
+this.drawTrust(now);
+this.drawFractal(now, dt);
+this.drawHorizon(now, dt);
+this.drawSeats(now, dt);
+this.drawEffects(now, dt);
 }
 }
 function seatIndexFromName(name) {
@@ -1665,19 +1691,19 @@ const ctx = this.ctx;
 const { cx, cy, R_h, haloR } = this.layout;
 const state = this.state;
 if (state && state.wayeb) {
-  const grad = ctx.createRadialGradient(cx, cy, R_h * 0.1, cx, cy, R_h * 1.8);
-  grad.addColorStop(0, "rgba(79, 91, 213, 0.16)");
-  grad.addColorStop(1, "rgba(9, 12, 18, 0)");
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, this.w, this.h);
+const grad = ctx.createRadialGradient(cx, cy, R_h * 0.1, cx, cy, R_h * 1.8);
+grad.addColorStop(0, "rgba(79, 91, 213, 0.16)");
+grad.addColorStop(1, "rgba(9, 12, 18, 0)");
+ctx.fillStyle = grad;
+ctx.fillRect(0, 0, this.w, this.h);
 }
 ctx.save();
 ctx.strokeStyle = "rgba(255, 255, 255, 0.045)";
 ctx.lineWidth = 1;
 [R_h * 1.12, R_h * 0.90, R_h * 0.72, R_h * 0.48].forEach((radius) => {
-  ctx.beginPath();
-  ctx.arc(cx, cy, radius, 0, TAU);
-  ctx.stroke();
+ctx.beginPath();
+ctx.arc(cx, cy, radius, 0, TAU);
+ctx.stroke();
 });
 const phase = this.beat ? this.beat.phase(now) : 0;
 const angle = (phase / 16) * TAU - Math.PI / 2;
@@ -1695,28 +1721,28 @@ const state = this.state;
 const biomes = state && isArr(state.biomes) ? state.biomes : [];
 const warnings = state && isArr(state.warnings) ? state.warnings : [];
 for (const key of BIOME_KEYS) {
-  const meta = BIOME_META[key];
-  const data = biomes.find((item) => item && item.name === key) || null;
-  const eco = data ? clamp(num(data.eco, 0), 0, 1) : 0;
-  const surplus = data ? clamp(num(data.surplus, 0), 0, 1) : 0;
-  const warning = warnings.includes(key) || (this.warnUntil[key] || 0) > now;
-  const drought = !!(data && (data.famine || warning));
-  const pulse = drought ? 0.5 + 0.5 * sin(now * 0.0085) : 0;
-  const thickness = data ? max(4, 6 + eco * 14 - pulse * 2.5) : 2;
-  ctx.save();
-  ctx.lineCap = "round";
-  ctx.strokeStyle = data ? (drought ? "#b83b2e" : meta.color) : "rgba(139, 149, 165, 0.18)";
-  ctx.globalAlpha = data ? 0.25 + eco * 0.75 : 0.6;
-  ctx.shadowColor = drought ? "#e84838" : meta.color;
-  ctx.shadowBlur = data ? (drought ? 10 + pulse * 14 : 12 + eco * 12) : 0;
-  ctx.lineWidth = thickness;
-  if (!data) ctx.setLineDash([4, 8]);
-  ctx.beginPath();
-  ctx.arc(cx, cy, arcR, meta.start, meta.end);
-  ctx.stroke();
-  ctx.restore();
-  if (!data) continue;
-  if (drought) {
+const meta = BIOME_META[key];
+const data = biomes.find((item) => item && item.name === key) || null;
+const eco = data ? clamp(num(data.eco, 0), 0, 1) : 0;
+const surplus = data ? clamp(num(data.surplus, 0), 0, 1) : 0;
+const warning = warnings.includes(key) || (this.warnUntil[key] || 0) > now;
+const drought = !!(data && (data.famine || warning));
+const pulse = drought ? 0.5 + 0.5 * sin(now * 0.0085) : 0;
+const thickness = data ? max(4, 6 + eco * 14 - pulse * 2.5) : 2;
+ctx.save();
+ctx.lineCap = "round";
+ctx.strokeStyle = data ? (drought ? "#b83b2e" : meta.color) : "rgba(139, 149, 165, 0.18)";
+ctx.globalAlpha = data ? 0.25 + eco * 0.75 : 0.6;
+ctx.shadowColor = drought ? "#e84838" : meta.color;
+ctx.shadowBlur = data ? (drought ? 10 + pulse * 14 : 12 + eco * 12) : 0;
+ctx.lineWidth = thickness;
+if (!data) ctx.setLineDash([4, 8]);
+ctx.beginPath();
+ctx.arc(cx, cy, arcR, meta.start, meta.end);
+ctx.stroke();
+ctx.restore();
+if (!data) continue;
+if (drought) {
     ctx.save();
     ctx.strokeStyle = "#090c12";
     ctx.lineWidth = 1.6;
@@ -1728,18 +1754,18 @@ for (const key of BIOME_KEYS) {
       ctx.stroke();
     }
     ctx.restore();
-  }
-  const mid = 0.5 * (meta.start + meta.end);
-  ctx.save();
-  ctx.globalAlpha = 0.55;
-  ctx.fillStyle = drought ? "#ff8b7d" : meta.color;
-  ctx.font = "600 9px -apple-system, BlinkMacSystemFont, sans-serif";
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillText(meta.label, cx + cos(mid) * (arcR + 22), cy + sin(mid) * (arcR + 22));
-  ctx.restore();
-  const beads = this.beads[key] || [];
-  for (const bead of beads) {
+}
+const mid = 0.5 * (meta.start + meta.end);
+ctx.save();
+ctx.globalAlpha = 0.55;
+ctx.fillStyle = drought ? "#ff8b7d" : meta.color;
+ctx.font = "600 9px -apple-system, BlinkMacSystemFont, sans-serif";
+ctx.textAlign = "center";
+ctx.textBaseline = "middle";
+ctx.fillText(meta.label, cx + cos(mid) * (arcR + 22), cy + sin(mid) * (arcR + 22));
+ctx.restore();
+const beads = this.beads[key] || [];
+for (const bead of beads) {
     bead.t = (bead.t + bead.speed * (dt / 16.7) * 0.008) % 1;
     const angle = meta.start + (meta.end - meta.start) * bead.t;
     const radius = arcR + bead.offset * 0.6;
@@ -1752,7 +1778,7 @@ for (const key of BIOME_KEYS) {
     ctx.arc(cx + cos(angle) * radius, cy + sin(angle) * radius, bead.size * (0.6 + surplus * 0.8), 0, TAU);
     ctx.fill();
     ctx.restore();
-  }
+}
 }
 };
 SR.drawTrust = function drawTrust(now) {
@@ -1763,32 +1789,32 @@ if (!trust || !isArr(trust.edges)) return;
 const weakest = isArr(trust.weakest) ? trust.weakest : null;
 const fracture = !!(state.circle && state.circle.fracture) || now - this.fractureAt < 900;
 for (const edge of trust.edges) {
-  if (!isArr(edge) || edge.length < 3) continue;
-  const left = seatIndexFromName(edge[0]);
-  const right = seatIndexFromName(edge[1]);
-  if (left === null || right === null || left === right) continue;
-  const weight = clamp(num(edge[2], 0), 0, 1);
-  const weakestEdge = !!(weakest && ((weakest[0] === edge[0] && weakest[1] === edge[1]) || (weakest[0] === edge[1] && weakest[1] === edge[0])));
-  const broken = fracture && weakestEdge;
-  const a = this.seatPoint(left);
-  const b = this.seatPoint(right);
-  const midX = (a.x + b.x) * 0.5 + (this.layout.cx - (a.x + b.x) * 0.5) * 0.22;
-  const midY = (a.y + b.y) * 0.5 + (this.layout.cy - (a.y + b.y) * 0.5) * 0.22;
-  ctx.save();
-  ctx.beginPath();
-  ctx.moveTo(a.x, a.y);
-  ctx.quadraticCurveTo(midX, midY, b.x, b.y);
-  if (broken) {
+if (!isArr(edge) || edge.length < 3) continue;
+const left = seatIndexFromName(edge[0]);
+const right = seatIndexFromName(edge[1]);
+if (left === null || right === null || left === right) continue;
+const weight = clamp(num(edge[2], 0), 0, 1);
+const weakestEdge = !!(weakest && ((weakest[0] === edge[0] && weakest[1] === edge[1]) || (weakest[0] === edge[1] && weakest[1] === edge[0])));
+const broken = fracture && weakestEdge;
+const a = this.seatPoint(left);
+const b = this.seatPoint(right);
+const midX = (a.x + b.x) * 0.5 + (this.layout.cx - (a.x + b.x) * 0.5) * 0.22;
+const midY = (a.y + b.y) * 0.5 + (this.layout.cy - (a.y + b.y) * 0.5) * 0.22;
+ctx.save();
+ctx.beginPath();
+ctx.moveTo(a.x, a.y);
+ctx.quadraticCurveTo(midX, midY, b.x, b.y);
+if (broken) {
     ctx.setLineDash([4, 6]);
     ctx.strokeStyle = `rgba(232, 72, 56, ${0.45 + 0.45 * sin(now * 0.01)})`;
     ctx.lineWidth = 1.6;
-  } else {
+} else {
     ctx.strokeStyle = `rgba(220, 195, 130, ${0.06 + weight * 0.28})`;
     ctx.lineWidth = 0.6 + weight * 1.8;
     if (weight > 0.6) { ctx.shadowColor = "rgba(220,195,130,0.35)"; ctx.shadowBlur = 4; }
-  }
-  ctx.stroke();
-  ctx.restore();
+}
+ctx.stroke();
+ctx.restore();
 }
 };
 
@@ -1838,29 +1864,29 @@ ctx.rect(0, topBound, this.w, bottomBound - topBound);
 ctx.clip();
 ctx.translate(cx, cy);
 for (let k = 0; k <= D; k++) {
-  const r = R0 * Math.pow(rho, k + this.phi);
-  if (r < 10 || r > haloR * 1.6) continue;
-  const envelope = 0.25 + 0.75 * sin(Math.PI * (k + this.phi) / (D + 1));
-  const alphaK = contrast * envelope;
-  if (alphaK <= 0.01) continue;
-  const shear = regime === "turbulence" ? 0.16 * sin(nowS * 0.0021 + k * 0.7) : 0;
-  const phaseSplit = covenantLive ? split * (1 - bloomAge / 1400) : split;
-  const rot = (REDUCED ? 0 : now * 0.00004) + k * Math.PI / fold + shear * k + (k % 2 ? phaseSplit : -phaseSplit);
-  const sides = max(3, fold * 2);
-  ctx.beginPath();
-  for (let s = 0; s <= sides; s++) {
+const r = R0 * Math.pow(rho, k + this.phi);
+if (r < 10 || r > haloR * 1.6) continue;
+const envelope = 0.25 + 0.75 * sin(Math.PI * (k + this.phi) / (D + 1));
+const alphaK = contrast * envelope;
+if (alphaK <= 0.01) continue;
+const shear = regime === "turbulence" ? 0.16 * sin(nowS * 0.0021 + k * 0.7) : 0;
+const phaseSplit = covenantLive ? split * (1 - bloomAge / 1400) : split;
+const rot = (REDUCED ? 0 : now * 0.00004) + k * Math.PI / fold + shear * k + (k % 2 ? phaseSplit : -phaseSplit);
+const sides = max(3, fold * 2);
+ctx.beginPath();
+for (let s = 0; s <= sides; s++) {
     const theta = (s / sides) * TAU + rot;
     const local = 1 + amp * cos(fold * theta + k * this.phi * Math.PI + nowS * 0.3) * cos(2 * theta - k * 1.7);
     const rad = r * local;
     const px = cos(theta) * rad;
     const py = sin(theta) * rad;
     if (s === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
-  }
-  ctx.closePath();
-  ctx.strokeStyle = rgba(hue, alphaK);
-  ctx.lineWidth = max(0.5, 1.5 - k * 0.18);
-  ctx.stroke();
-  if (phaseSplit > 0.002) {
+}
+ctx.closePath();
+ctx.strokeStyle = rgba(hue, alphaK);
+ctx.lineWidth = max(0.5, 1.5 - k * 0.18);
+ctx.stroke();
+if (phaseSplit > 0.002) {
     ctx.strokeStyle = rgba(wayeb ? GOLD : [168, 117, 255], alphaK * 0.42);
     ctx.lineWidth = max(0.5, 1.2 - k * 0.12);
     ctx.beginPath();
@@ -1873,8 +1899,8 @@ for (let k = 0; k <= D; k++) {
     }
     ctx.closePath();
     ctx.stroke();
-  }
-  if (k === D && state.ancestor && isArr(state.ancestor.grid) && state.ancestor.grid.length === 16) {
+}
+if (k === D && state.ancestor && isArr(state.ancestor.grid) && state.ancestor.grid.length === 16) {
     const side = clamp(r * 1.4, 18, R_h * 0.46);
     const cell = side / 16;
     ctx.save();
@@ -1887,8 +1913,8 @@ for (let k = 0; k <= D; k++) {
       }
     }
     ctx.restore();
-  }
-  if (k === 0 || k === D) {
+}
+if (k === 0 || k === D) {
     ctx.fillStyle = rgba(kiln ? GOLD : [230, 236, 245], alphaK * 0.6);
     for (let s = 0; s < fold; s++) {
       const theta = (s / fold) * TAU + rot;
@@ -1896,34 +1922,34 @@ for (let k = 0; k <= D; k++) {
       ctx.arc(cos(theta) * r, sin(theta) * r, 1.6, 0, TAU);
       ctx.fill();
     }
-  }
+}
 }
 if (now - this.tricksterAt < 1200) {
-  const u = (now - this.tricksterAt) / 1200;
-  ctx.strokeStyle = rgba(TRICKSTER, 0.5 * (1 - u));
-  ctx.lineWidth = 1.4;
-  ctx.beginPath();
-  ctx.arc(0, 0, R_h * (0.34 + 0.26 * u), 0, TAU);
-  ctx.stroke();
+const u = (now - this.tricksterAt) / 1200;
+ctx.strokeStyle = rgba(TRICKSTER, 0.5 * (1 - u));
+ctx.lineWidth = 1.4;
+ctx.beginPath();
+ctx.arc(0, 0, R_h * (0.34 + 0.26 * u), 0, TAU);
+ctx.stroke();
 }
 if (covenantLive) {
-  const u = bloomAge / 1400;
-  const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, R_h * 0.9);
-  glow.addColorStop(0, rgba(GOLD, 0.30 * (1 - u)));
-  glow.addColorStop(0.5, rgba(WAYEB, 0.22 * (1 - u)));
-  glow.addColorStop(1, rgba(GOLD, 0));
-  ctx.fillStyle = glow;
-  ctx.beginPath();
-  ctx.arc(0, 0, R_h * 0.9, 0, TAU);
-  ctx.fill();
+const u = bloomAge / 1400;
+const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, R_h * 0.9);
+glow.addColorStop(0, rgba(GOLD, 0.30 * (1 - u)));
+glow.addColorStop(0.5, rgba(WAYEB, 0.22 * (1 - u)));
+glow.addColorStop(1, rgba(GOLD, 0));
+ctx.fillStyle = glow;
+ctx.beginPath();
+ctx.arc(0, 0, R_h * 0.9, 0, TAU);
+ctx.fill();
 }
 for (let i = this.imprints.length - 1; i >= 0; i--) {
-  const echo = this.imprints[i];
-  const u = clamp((now - echo.at) / 1800, 0, 1);
-  if (u >= 1) { this.imprints.splice(i, 1); continue; }
-  const r = R_h * (1.02 + 0.16 * u);
-  const fade = (1 - u) * (1 - u);
-  for (const step of echo.steps) {
+const echo = this.imprints[i];
+const u = clamp((now - echo.at) / 1800, 0, 1);
+if (u >= 1) { this.imprints.splice(i, 1); continue; }
+const r = R_h * (1.02 + 0.16 * u);
+const fade = (1 - u) * (1 - u);
+for (const step of echo.steps) {
     const seat = step[0], phase = step[1], stone = step[2];
     if (seat < 0 || seat > 6 || phase < 0 || phase > 15 || stone < 0 || stone > 4) continue;
     const theta = -Math.PI / 2 + (phase / 16) * TAU;
@@ -1933,23 +1959,23 @@ for (let i = this.imprints.length - 1; i >= 0; i--) {
     ctx.moveTo(cos(theta) * r, sin(theta) * r);
     ctx.lineTo(cos(theta) * (r + 8), sin(theta) * (r + 8));
     ctx.stroke();
-  }
+}
 }
 if (this.tabletGrid && now - this.tabletAt < 8000) {
-  const fade = 1 - (now - this.tabletAt) / 8000;
-  const side = R_h * 0.44;
-  const cell = side / 16;
-  ctx.save();
-  ctx.globalAlpha = clamp(fade, 0, 1);
-  ctx.translate(-side / 2, -side / 2);
-  for (let y = 0; y < 16; y++) {
+const fade = 1 - (now - this.tabletAt) / 8000;
+const side = R_h * 0.44;
+const cell = side / 16;
+ctx.save();
+ctx.globalAlpha = clamp(fade, 0, 1);
+ctx.translate(-side / 2, -side / 2);
+for (let y = 0; y < 16; y++) {
     for (let x = 0; x < 16; x++) {
       const value = clamp(num(this.tabletGrid[y][x], 0), 0, 255) / 255;
       ctx.fillStyle = rgba(rgbMix([9, 12, 18], GOLD, value), 0.35 + 0.65 * value);
       ctx.fillRect(x * cell, y * cell, cell, cell);
     }
-  }
-  ctx.restore();
+}
+ctx.restore();
 }
 ctx.restore();
 const days = clamp(round(num(state.trecena && state.trecena.days, 0)), 0, 13);
@@ -1964,9 +1990,9 @@ const band = (R_h - inner) / 5;
 ctx.save();
 ctx.translate(cx, cy);
 for (let stone = 0; stone < 5; stone++) {
-  const r0 = inner + stone * band;
-  const r1 = r0 + band;
-  for (let phase = 0; phase < 16; phase++) {
+const r0 = inner + stone * band;
+const r1 = r0 + band;
+for (let phase = 0; phase < 16; phase++) {
     const a0 = -Math.PI / 2 + (phase / 16) * TAU + 0.008;
     const a1 = -Math.PI / 2 + ((phase + 1) / 16) * TAU - 0.008;
     ctx.strokeStyle = `rgba(230,236,245,${0.035 + stone * 0.005})`;
@@ -1974,57 +2000,57 @@ for (let stone = 0; stone < 5; stone++) {
     ctx.beginPath();
     ctx.arc(0, 0, r1, a0, a1);
     ctx.stroke();
-  }
-  ctx.strokeStyle = rgba(MIST, 0.16 + stone * 0.015);
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.arc(0, 0, r1, 0, TAU);
-  ctx.stroke();
+}
+ctx.strokeStyle = rgba(MIST, 0.16 + stone * 0.015);
+ctx.lineWidth = 1;
+ctx.beginPath();
+ctx.arc(0, 0, r1, 0, TAU);
+ctx.stroke();
 }
 for (let phase = 0; phase < 16; phase++) {
-  const angle = -Math.PI / 2 + (phase / 16) * TAU;
-  ctx.strokeStyle = "rgba(230,236,245,0.08)";
-  ctx.beginPath();
-  ctx.moveTo(cos(angle) * inner, sin(angle) * inner);
-  ctx.lineTo(cos(angle) * R_h, sin(angle) * R_h);
-  ctx.stroke();
+const angle = -Math.PI / 2 + (phase / 16) * TAU;
+ctx.strokeStyle = "rgba(230,236,245,0.08)";
+ctx.beginPath();
+ctx.moveTo(cos(angle) * inner, sin(angle) * inner);
+ctx.lineTo(cos(angle) * R_h, sin(angle) * R_h);
+ctx.stroke();
 }
 const strokeStep = (phase, stone, color, width, alpha) => {
-  const a0 = -Math.PI / 2 + (phase / 16) * TAU + 0.012;
-  const a1 = -Math.PI / 2 + ((phase + 1) / 16) * TAU - 0.012;
-  const radius = inner + (stone + 0.5) * band;
-  ctx.strokeStyle = rgba(color, alpha);
-  ctx.lineWidth = width;
-  ctx.beginPath();
-  ctx.arc(0, 0, radius, a0, a1);
-  ctx.stroke();
+const a0 = -Math.PI / 2 + (phase / 16) * TAU + 0.012;
+const a1 = -Math.PI / 2 + ((phase + 1) / 16) * TAU - 0.012;
+const radius = inner + (stone + 0.5) * band;
+ctx.strokeStyle = rgba(color, alpha);
+ctx.lineWidth = width;
+ctx.beginPath();
+ctx.arc(0, 0, radius, a0, a1);
+ctx.stroke();
 };
 for (const [seat, steps] of this.score) {
-  const data = this.state && isArr(this.state.seats) ? this.state.seats.find((item) => item && item.seat === seat) : null;
-  const role = data && data.role ? data.role : seatRole(seat);
-  const color = role === "trickster" ? TRICKSTER : biomeMeta(data && data.biome ? data.biome : seatBiome(seat)).rgb;
-  for (const [phase, stone] of steps) strokeStep(phase, stone, color, 4.2, 0.55);
+const data = this.state && isArr(this.state.seats) ? this.state.seats.find((item) => item && item.seat === seat) : null;
+const role = data && data.role ? data.role : seatRole(seat);
+const color = role === "trickster" ? TRICKSTER : biomeMeta(data && data.biome ? data.biome : seatBiome(seat)).rgb;
+for (const [phase, stone] of steps) strokeStep(phase, stone, color, 4.2, 0.55);
 }
 for (const [phase, stone] of this.staged) strokeStep(phase, stone, STONE_RGB[stone], 2.4, 0.98);
 for (const [seat, draft] of this.drafts) {
-  if (!draft || draft.visibility === "hidden") continue;
-  const data = this.state && isArr(this.state.seats) ? this.state.seats.find((item) => item && item.seat === seat) : null;
-  const color = data && data.role === "trickster" ? TRICKSTER : biomeMeta(data && data.biome ? data.biome : seatBiome(seat)).rgb;
-  if (draft.visibility === "rhythm") {
+if (!draft || draft.visibility === "hidden") continue;
+const data = this.state && isArr(this.state.seats) ? this.state.seats.find((item) => item && item.seat === seat) : null;
+const color = data && data.role === "trickster" ? TRICKSTER : biomeMeta(data && data.biome ? data.biome : seatBiome(seat)).rgb;
+if (draft.visibility === "rhythm") {
     for (const item of draft.steps) strokeStep(item[0], 0, color, 2.2, 0.30);
-  } else {
+} else {
     for (const item of draft.steps) if (item[1] != null) strokeStep(item[0], item[1], color, 5.2, 0.22);
-  }
+}
 }
 ctx.restore();
 const self = this.seatPoint(this.selfSeat);
 const count = this.staged.size;
 for (let i = 0; i < 8; i++) {
-  const angle = -Math.PI / 2 + (i / 8) * TAU;
-  ctx.fillStyle = i < count ? rgba(STONE_RGB[this.activeStone], 0.95) : "rgba(230,236,245,0.18)";
-  ctx.beginPath();
-  ctx.arc(self.x + cos(angle) * 16, self.y + sin(angle) * 16, 2, 0, TAU);
-  ctx.fill();
+const angle = -Math.PI / 2 + (i / 8) * TAU;
+ctx.fillStyle = i < count ? rgba(STONE_RGB[this.activeStone], 0.95) : "rgba(230,236,245,0.18)";
+ctx.beginPath();
+ctx.arc(self.x + cos(angle) * 16, self.y + sin(angle) * 16, 2, 0, TAU);
+ctx.fill();
 }
 };
 
@@ -2036,32 +2062,32 @@ const steps = 13;
 const gap = 0.035;
 const day = max(0, round(num(this.state && this.state.day, 0)));
 for (let index = 0; index < steps; index++) {
-  const start = -Math.PI / 2 + (TAU * index) / steps + gap;
-  const end = -Math.PI / 2 + (TAU * (index + 1)) / steps - gap;
-  ctx.beginPath();
-  ctx.lineWidth = index < days ? 4 : 2;
-  ctx.strokeStyle = index < days
+const start = -Math.PI / 2 + (TAU * index) / steps + gap;
+const end = -Math.PI / 2 + (TAU * (index + 1)) / steps - gap;
+ctx.beginPath();
+ctx.lineWidth = index < days ? 4 : 2;
+ctx.strokeStyle = index < days
     ? rgba(gate ? GOLD : [230, 236, 245], 0.5 + 0.2 * sin(now * 0.003 + index))
     : rgba([230, 236, 245], 0.12);
-  if (index === day % 13) ctx.strokeStyle = rgba(GOLD, 0.85);
-  ctx.arc(cx, cy, radius, start, end);
-  ctx.stroke();
+if (index === day % 13) ctx.strokeStyle = rgba(GOLD, 0.85);
+ctx.arc(cx, cy, radius, start, end);
+ctx.stroke();
 }
 if (wayeb) {
-  ctx.save();
-  ctx.setLineDash([3, 7]);
-  ctx.strokeStyle = rgba(WAYEB, 0.6);
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.arc(cx, cy, radius + 12, 0, TAU);
-  ctx.stroke();
-  ctx.restore();
+ctx.save();
+ctx.setLineDash([3, 7]);
+ctx.strokeStyle = rgba(WAYEB, 0.6);
+ctx.lineWidth = 1.5;
+ctx.beginPath();
+ctx.arc(cx, cy, radius + 12, 0, TAU);
+ctx.stroke();
+ctx.restore();
 }
 if (gate) {
-  ctx.beginPath();
-  ctx.fillStyle = rgba(GOLD, 0.85);
-  ctx.arc(cx, cy - radius - 6, 4, 0, TAU);
-  ctx.fill();
+ctx.beginPath();
+ctx.fillStyle = rgba(GOLD, 0.85);
+ctx.arc(cx, cy - radius - 6, 4, 0, TAU);
+ctx.fill();
 }
 };
 
@@ -2072,11 +2098,11 @@ ctx.save();
 ctx.strokeStyle = rgba(DANGER, 0.5);
 ctx.lineWidth = 1;
 for (let index = 0; index < 7; index++) {
-  const angle = (TAU * index) / 7 + sin(now * 0.02) * 0.04;
-  ctx.beginPath();
-  ctx.moveTo(cx + cos(angle) * R_h * 0.34, cy + sin(angle) * R_h * 0.34);
-  ctx.lineTo(cx + cos(angle + 0.14) * R_h * 1.15, cy + sin(angle + 0.14) * R_h * 1.15);
-  ctx.stroke();
+const angle = (TAU * index) / 7 + sin(now * 0.02) * 0.04;
+ctx.beginPath();
+ctx.moveTo(cx + cos(angle) * R_h * 0.34, cy + sin(angle) * R_h * 0.34);
+ctx.lineTo(cx + cos(angle + 0.14) * R_h * 1.15, cy + sin(angle + 0.14) * R_h * 1.15);
+ctx.stroke();
 }
 ctx.restore();
 };
@@ -2087,23 +2113,23 @@ const state = this.state;
 const seats = state && isArr(state.seats) ? state.seats : [];
 const damping = state && state.circle ? state.circle.damping : null;
 for (let seat = 0; seat < 7; seat++) {
-  const data = seats.find((item) => item && item.seat === seat) || null;
-  const connected = !!(data && data.connected);
-  const auto = seat === 6 && !connected && this.score.has(6);
-  const role = data && data.role ? data.role : seatRole(seat);
-  const biome = data && data.biome ? data.biome : seatBiome(seat);
-  const color = role === "trickster" ? TRICKSTER : biomeMeta(biome).rgb;
-  const isSelf = seat === this.selfSeat;
-  const pulse = clamp(this.seatPulse[seat] || 0, 0, 1);
-  this.seatPulse[seat] = pulse * Math.pow(0.92, dt / 16.7);
-  const notes = clamp(num(data && data.notes, 0), 0, 8);
-  const radius = 7.5 + (notes / 8) * 2.5 + radiusFromPulse(pulse);
-  const pos = this.seatPoint(seat);
-  const damped = !!(damping && damping.seat === seat);
-  ctx.save();
-  ctx.translate(pos.x, pos.y);
-  ctx.globalAlpha = (connected || auto) ? (damped ? 0.62 : 1) : 0.7;
-  if (connected || auto) {
+const data = seats.find((item) => item && item.seat === seat) || null;
+const connected = !!(data && data.connected);
+const auto = seat === 6 && !connected && this.score.has(6);
+const role = data && data.role ? data.role : seatRole(seat);
+const biome = data && data.biome ? data.biome : seatBiome(seat);
+const color = role === "trickster" ? TRICKSTER : biomeMeta(biome).rgb;
+const isSelf = seat === this.selfSeat;
+const pulse = clamp(this.seatPulse[seat] || 0, 0, 1);
+this.seatPulse[seat] = pulse * Math.pow(0.92, dt / 16.7);
+const notes = clamp(num(data && data.notes, 0), 0, 8);
+const radius = 7.5 + (notes / 8) * 2.5 + radiusFromPulse(pulse);
+const pos = this.seatPoint(seat);
+const damped = !!(damping && damping.seat === seat);
+ctx.save();
+ctx.translate(pos.x, pos.y);
+ctx.globalAlpha = (connected || auto) ? (damped ? 0.62 : 1) : 0.7;
+if (connected || auto) {
     // presence halo
     const glow = ctx.createRadialGradient(0, 0, radius * 0.5, 0, 0, radius * 3.6);
     glow.addColorStop(0, rgba(color, 0.34 + pulse * 0.28));
@@ -2175,7 +2201,7 @@ for (let seat = 0; seat < 7; seat++) {
       ctx.arc(0, 0, radius + 15, 0, TAU);
       ctx.stroke();
     }
-  } else {
+} else {
     ctx.setLineDash([3, 5]);
     ctx.strokeStyle = rgba(MIST, 0.32);
     ctx.lineWidth = 1.4;
@@ -2188,8 +2214,8 @@ for (let seat = 0; seat < 7; seat++) {
     ctx.beginPath();
     ctx.arc(0, 0, 2.2, 0, TAU);
     ctx.stroke();
-  }
-  ctx.restore();
+}
+ctx.restore();
 }
 };
 
@@ -2199,365 +2225,365 @@ SR.drawEffects = function drawEffects(now, dt) {
 const ctx = this.ctx;
 const step = dt / 16.7;
 for (let i = this.ripples.length - 1; i >= 0; i--) {
-  const ripple = this.ripples[i];
-  ripple.r += 2.2 * step;
-  ripple.alpha *= 0.955;
-  const pos = this.seatPoint(ripple.seat);
-  ctx.save();
-  ctx.strokeStyle = rgba(ripple.color, ripple.alpha);
-  ctx.lineWidth = 1.6;
-  ctx.beginPath();
-  ctx.arc(pos.x, pos.y, ripple.r, 0, TAU);
-  ctx.stroke();
-  ctx.restore();
-  if (ripple.alpha < 0.03 || ripple.r > ripple.maxR) this.ripples.splice(i, 1);
+const ripple = this.ripples[i];
+ripple.r += 2.2 * step;
+ripple.alpha *= 0.955;
+const pos = this.seatPoint(ripple.seat);
+ctx.save();
+ctx.strokeStyle = rgba(ripple.color, ripple.alpha);
+ctx.lineWidth = 1.6;
+ctx.beginPath();
+ctx.arc(pos.x, pos.y, ripple.r, 0, TAU);
+ctx.stroke();
+ctx.restore();
+if (ripple.alpha < 0.03 || ripple.r > ripple.maxR) this.ripples.splice(i, 1);
 }
 for (let i = this.travels.length - 1; i >= 0; i--) {
-  const wave = this.travels[i];
-  wave.t += 0.028 * step;
-  const p1 = this.seatPoint(wave.from);
-  const p2 = this.seatPoint(wave.to);
-  const x = p1.x + (p2.x - p1.x) * wave.t;
-  const y = p1.y + (p2.y - p1.y) * wave.t;
-  ctx.save();
-  ctx.fillStyle = rgba(wave.color, 0.9);
-  ctx.shadowColor = rgba(wave.color, 0.8);
-  ctx.shadowBlur = 14;
-  ctx.beginPath();
-  ctx.arc(x, y, 5.5, 0, TAU);
-  ctx.fill();
-  ctx.restore();
-  if (wave.t >= 1) this.travels.splice(i, 1);
+const wave = this.travels[i];
+wave.t += 0.028 * step;
+const p1 = this.seatPoint(wave.from);
+const p2 = this.seatPoint(wave.to);
+const x = p1.x + (p2.x - p1.x) * wave.t;
+const y = p1.y + (p2.y - p1.y) * wave.t;
+ctx.save();
+ctx.fillStyle = rgba(wave.color, 0.9);
+ctx.shadowColor = rgba(wave.color, 0.8);
+ctx.shadowBlur = 14;
+ctx.beginPath();
+ctx.arc(x, y, 5.5, 0, TAU);
+ctx.fill();
+ctx.restore();
+if (wave.t >= 1) this.travels.splice(i, 1);
 }
 for (let i = this.sparks.length - 1; i >= 0; i--) {
-  const spark = this.sparks[i];
-  spark.dr += 0.6 * step;
-  spark.alpha *= 0.96;
-  const radius = this.layout.arcR + spark.dr;
-  ctx.save();
-  ctx.fillStyle = rgba(spark.color, spark.alpha);
-  ctx.beginPath();
-  ctx.arc(this.layout.cx + cos(spark.angle) * radius, this.layout.cy + sin(spark.angle) * radius, 2, 0, TAU);
-  ctx.fill();
-  ctx.restore();
-  if (spark.alpha < 0.04) this.sparks.splice(i, 1);
+const spark = this.sparks[i];
+spark.dr += 0.6 * step;
+spark.alpha *= 0.96;
+const radius = this.layout.arcR + spark.dr;
+ctx.save();
+ctx.fillStyle = rgba(spark.color, spark.alpha);
+ctx.beginPath();
+ctx.arc(this.layout.cx + cos(spark.angle) * radius, this.layout.cy + sin(spark.angle) * radius, 2, 0, TAU);
+ctx.fill();
+ctx.restore();
+if (spark.alpha < 0.04) this.sparks.splice(i, 1);
 }
 for (let i = this.flares.length - 1; i >= 0; i--) {
-  const flare = this.flares[i];
-  const age = now - flare.start;
-  if (age < 0 || age > flare.life) { this.flares.splice(i, 1); continue; }
-  const t = age / flare.life;
-  const a = this.seatPoint(flare.from);
-  const b = this.seatPoint(flare.to);
-  const midX = (a.x + b.x) * 0.5 + (this.layout.cx - (a.x + b.x) * 0.5) * 0.22;
-  const midY = (a.y + b.y) * 0.5 + (this.layout.cy - (a.y + b.y) * 0.5) * 0.22;
-  ctx.save();
-  ctx.beginPath();
-  ctx.moveTo(a.x, a.y);
-  ctx.quadraticCurveTo(midX, midY, b.x, b.y);
-  ctx.strokeStyle = rgba(flare.color, (1 - t) * 0.8);
-  ctx.lineWidth = 1 + 2.5 * (1 - t);
-  ctx.stroke();
-  ctx.restore();
+const flare = this.flares[i];
+const age = now - flare.start;
+if (age < 0 || age > flare.life) { this.flares.splice(i, 1); continue; }
+const t = age / flare.life;
+const a = this.seatPoint(flare.from);
+const b = this.seatPoint(flare.to);
+const midX = (a.x + b.x) * 0.5 + (this.layout.cx - (a.x + b.x) * 0.5) * 0.22;
+const midY = (a.y + b.y) * 0.5 + (this.layout.cy - (a.y + b.y) * 0.5) * 0.22;
+ctx.save();
+ctx.beginPath();
+ctx.moveTo(a.x, a.y);
+ctx.quadraticCurveTo(midX, midY, b.x, b.y);
+ctx.strokeStyle = rgba(flare.color, (1 - t) * 0.8);
+ctx.lineWidth = 1 + 2.5 * (1 - t);
+ctx.stroke();
+ctx.restore();
 }
 if (this.worldPulseAt && now - this.worldPulseAt < 900) {
-  const t = (now - this.worldPulseAt) / 900;
-  ctx.save();
-  ctx.strokeStyle = rgba(GOLD, (1 - t) * 0.5);
-  ctx.lineWidth = 2 * (1 - t) + 0.5;
-  ctx.beginPath();
-  ctx.arc(this.layout.cx, this.layout.cy, this.layout.R_h * (1.1 + t * 0.5), 0, TAU);
-  ctx.stroke();
-  ctx.restore();
+const t = (now - this.worldPulseAt) / 900;
+ctx.save();
+ctx.strokeStyle = rgba(GOLD, (1 - t) * 0.5);
+ctx.lineWidth = 2 * (1 - t) + 0.5;
+ctx.beginPath();
+ctx.arc(this.layout.cx, this.layout.cy, this.layout.R_h * (1.1 + t * 0.5), 0, TAU);
+ctx.stroke();
+ctx.restore();
 }
 this.warnUntil = Object.fromEntries(Object.entries(this.warnUntil).filter(([, until]) => until > now));
 for (let i = 0; i < 16; i++) this.mandalaEnergy[i] *= Math.pow(0.96, step);
 };
 class Hud {
-  constructor(app) {
-  this.app = app;
-  this.dot = byId("phaseDot");
-  this.bar = byId("trecenaBar");
-  this.mute = byId("btnMute");
-  this.tag = byId("audioTag");
-  this.segments = [];
-  for (let index = 0; index < 13; index++) {
+constructor(app) {
+this.app = app;
+this.dot = byId("phaseDot");
+this.bar = byId("trecenaBar");
+this.mute = byId("btnMute");
+this.tag = byId("audioTag");
+this.segments = [];
+for (let index = 0; index < 13; index++) {
     const segment = document.createElement("div");
     segment.className = "trecena-seg";
     this.bar.appendChild(segment);
     this.segments.push(segment);
-  }
 }
-  bind() { this.mute.addEventListener("click", () => this.app.cycleAudio()); }
-  update(state) {
-  const solo = !state || state.solo;
-  const alpha = state && state.alpha ? state.alpha : null;
-  const regime = alpha ? String(alpha.regime) : (solo ? "practice" : "metastable");
-  const wayeb = !!(state && state.wayeb);
-  const colors = { turbulence: "#e84838", habit: "#dca542", optimal: "#54d6d4", metastable: "#a875ff", practice: "#8b95a5" };
-  const color = wayeb ? "#7b88ff" : (colors[regime] || "#54d6d4");
-  this.dot.style.background = color;
-  this.dot.style.boxShadow = `0 0 10px ${color}`;
-  const days = state && state.trecena ? clamp(round(num(state.trecena.days, 0)), 0, 13) : 0;
-  const kiln = !!(state && state.trecena && state.trecena.gate === "ok");
-  this.segments.forEach((segment, index) => {
+}
+bind() { this.mute.addEventListener("click", () => this.app.cycleAudio()); }
+update(state) {
+const solo = !state || state.solo;
+const alpha = state && state.alpha ? state.alpha : null;
+const regime = alpha ? String(alpha.regime) : (solo ? "practice" : "metastable");
+const wayeb = !!(state && state.wayeb);
+const colors = { turbulence: "#e84838", habit: "#dca542", optimal: "#54d6d4", metastable: "#a875ff", practice: "#8b95a5" };
+const color = wayeb ? "#7b88ff" : (colors[regime] || "#54d6d4");
+this.dot.style.background = color;
+this.dot.style.boxShadow = `0 0 10px ${color}`;
+const days = state && state.trecena ? clamp(round(num(state.trecena.days, 0)), 0, 13) : 0;
+const kiln = !!(state && state.trecena && state.trecena.gate === "ok");
+this.segments.forEach((segment, index) => {
     segment.className = "trecena-seg";
     if (kiln) segment.classList.add("kiln");
     else if (index < days) segment.classList.add(wayeb ? "wayeb" : "lit");
-  });
+});
 }
-  setAudioMode(mode) {
-  this.mute.classList.toggle("mode-controller", mode === "controller");
-  this.mute.classList.toggle("mode-muted", mode === "muted");
-  this.mute.classList.toggle("active", mode === "muted");
-  this.tag.textContent = mode === "controller" ? "CTRL" : mode === "muted" ? "MUTED" : "FULL";
-  this.mute.setAttribute("aria-label", `Audio mode: ${mode === "controller" ? "Controller Audio" : mode === "muted" ? "Muted" : "Full Ensemble"}`);
+setAudioMode(mode) {
+this.mute.classList.toggle("mode-controller", mode === "controller");
+this.mute.classList.toggle("mode-muted", mode === "muted");
+this.mute.classList.toggle("active", mode === "muted");
+this.tag.textContent = mode === "controller" ? "CTRL" : mode === "muted" ? "MUTED" : "FULL";
+this.mute.setAttribute("aria-label", `Audio mode: ${mode === "controller" ? "Controller Audio" : mode === "muted" ? "Muted" : "Full Ensemble"}`);
 }
 }
 
 class Dock {
-  constructor(app) {
-  this.app = app;
-  this.pads = Array.from(document.querySelectorAll(".stone-pad"));
-  this.glyphs = Array.from(document.querySelectorAll(".glyph-btn"));
-  this.clear = byId("clearBar");
-  this.legal = [];
-  this.busy = false;
-  this.glow = "#dca542";
-  this.activeStone = 0;
-  this.armed = null;
+constructor(app) {
+this.app = app;
+this.pads = Array.from(document.querySelectorAll(".stone-pad"));
+this.glyphs = Array.from(document.querySelectorAll(".glyph-btn"));
+this.clear = byId("clearBar");
+this.legal = [];
+this.busy = false;
+this.glow = "#dca542";
+this.activeStone = 0;
+this.armed = null;
 }
-  bind() {
-  this.pads.forEach((pad) => {
+bind() {
+this.pads.forEach((pad) => {
     pad.addEventListener("pointerdown", (event) => {
       event.preventDefault();
       this.app.selectStone(Number(pad.dataset.idx));
     }, { passive: false });
     pad.addEventListener("contextmenu", (event) => event.preventDefault());
-  });
-  if (this.clear) this.clear.addEventListener("pointerdown", (event) => { event.preventDefault(); this.app.clearBar(); }, { passive: false });
-  this.glyphs.forEach((button) => {
+});
+if (this.clear) this.clear.addEventListener("pointerdown", (event) => { event.preventDefault(); this.app.clearBar(); }, { passive: false });
+this.glyphs.forEach((button) => {
     button.addEventListener("pointerdown", (event) => {
       event.preventDefault();
       this.app.tapGlyph(String(button.dataset.intent || ""));
     }, { passive: false });
     button.addEventListener("contextmenu", (event) => event.preventDefault());
-  });
+});
 }
-  setPlayerBiome(biome) {
-  this.glow = biomeMeta(biome).color;
-  this.pads.forEach((pad) => pad.style.setProperty("--stone-glow", this.glow));
+setPlayerBiome(biome) {
+this.glow = biomeMeta(biome).color;
+this.pads.forEach((pad) => pad.style.setProperty("--stone-glow", this.glow));
 }
-  setActiveStone(stone) {
-  this.activeStone = clamp(round(num(stone, 0)), 0, 4);
-  this.pads.forEach((pad, index) => pad.classList.toggle("selected", index === this.activeStone));
+setActiveStone(stone) {
+this.activeStone = clamp(round(num(stone, 0)), 0, 4);
+this.pads.forEach((pad, index) => pad.classList.toggle("selected", index === this.activeStone));
 }
-  setArmed(intent) {
-  this.armed = intent || null;
-  this.render();
+setArmed(intent) {
+this.armed = intent || null;
+this.render();
 }
-  setLegal(legal) {
-  this.legal = isArr(legal) ? legal : [];
-  this.render();
+setLegal(legal) {
+this.legal = isArr(legal) ? legal : [];
+this.render();
 }
-  setBusy(busy) {
-  this.busy = !!busy;
-  this.render();
+setBusy(busy) {
+this.busy = !!busy;
+this.render();
 }
-  render() {
-  for (const button of this.glyphs) {
+render() {
+for (const button of this.glyphs) {
     const intent = String(button.dataset.intent || "");
     const available = this.legal.includes(intent) && !this.busy;
     button.classList.toggle("available", available);
     button.classList.toggle("locked", !available);
     button.classList.toggle("armed", available && this.armed === intent);
-  }
 }
-  press(index) {
-  const pad = this.pads[index];
-  if (!pad) return;
-  pad.style.setProperty("--stone-glow", this.glow);
-  pad.classList.add("pressed");
-  if (navigator.vibrate) { try { navigator.vibrate(12); } catch(_){} }
-  setTimeout(() => pad.classList.remove("pressed"), 160);
 }
-  fire(intent) {
-  const button = this.glyphs.find((item) => item.dataset.intent === intent);
-  if (!button) return;
-  button.classList.add("fired");
-  setTimeout(() => button.classList.remove("fired"), 220);
+press(index) {
+const pad = this.pads[index];
+if (!pad) return;
+pad.style.setProperty("--stone-glow", this.glow);
+pad.classList.add("pressed");
+if (navigator.vibrate) { try { navigator.vibrate(12); } catch(_){} }
+setTimeout(() => pad.classList.remove("pressed"), 160);
 }
-  reject(intent) {
-  const button = this.glyphs.find((item) => item.dataset.intent === intent);
-  if (!button) return;
-  button.classList.remove("fired");
-  button.classList.add("rejected");
-  setTimeout(() => button.classList.remove("rejected"), 320);
+fire(intent) {
+const button = this.glyphs.find((item) => item.dataset.intent === intent);
+if (!button) return;
+button.classList.add("fired");
+setTimeout(() => button.classList.remove("fired"), 220);
 }
-  update(state, mySeat, pending, lockWindow) {
-  const me = state && isArr(state.seats) ? state.seats.find((seat) => seat && seat.seat === mySeat) : null;
-  const legal = me && isArr(me.legal) ? me.legal : [];
-  const busy = !!pending || (lockWindow !== null && state && lockWindow === state.window);
-  this.setLegal(legal);
-  this.setBusy(busy);
+reject(intent) {
+const button = this.glyphs.find((item) => item.dataset.intent === intent);
+if (!button) return;
+button.classList.remove("fired");
+button.classList.add("rejected");
+setTimeout(() => button.classList.remove("rejected"), 320);
+}
+update(state, mySeat, pending, lockWindow) {
+const me = state && isArr(state.seats) ? state.seats.find((seat) => seat && seat.seat === mySeat) : null;
+const legal = me && isArr(me.legal) ? me.legal : [];
+const busy = !!pending || (lockWindow !== null && state && lockWindow === state.window);
+this.setLegal(legal);
+this.setBusy(busy);
 }
 }
 
 class InputController {
-  constructor(app) { this.app = app; addEventListener("keydown", (event) => this.onKey(event)); }
-  onKey(event) {
-  if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
-  if (!this.app.entered || STAGE) return;
-  if (this.app.overlayOpen()) {
+constructor(app) { this.app = app; addEventListener("keydown", (event) => this.onKey(event)); }
+onKey(event) {
+if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+if (!this.app.entered || STAGE) return;
+if (this.app.overlayOpen()) {
     if (event.code === "KeyI") { event.preventDefault(); this.app.toggleTelemetry(); return; }
     if (event.key === "Escape") { event.preventDefault(); this.app.closeOverlay(); }
     return;
-  }
-  const index = STONE_CODES.indexOf(event.code);
-  if (index >= 0) { event.preventDefault(); this.app.selectStone(index); return; }
-  if (event.code === "KeyI") { event.preventDefault(); this.app.toggleTelemetry(); }
-  else if (event.code === "KeyM") { event.preventDefault(); this.app.toggleMute(); }
-  else if (event.key === "Escape") { this.app.closeOverlay(); }
+}
+const index = STONE_CODES.indexOf(event.code);
+if (index >= 0) { event.preventDefault(); this.app.selectStone(index); return; }
+if (event.code === "KeyI") { event.preventDefault(); this.app.toggleTelemetry(); }
+else if (event.code === "KeyM") { event.preventDefault(); this.app.toggleMute(); }
+else if (event.key === "Escape") { this.app.closeOverlay(); }
 }
 }
 
 class EntryVeil {
-  constructor(app) { this.app = app; this.el = byId("entryVeil"); }
-  bind() {
-  const enter = (event) => { event.preventDefault(); this.app.enter(); };
-  this.el.addEventListener("pointerdown", enter, { passive: false });
-  this.el.addEventListener("click", enter);
-  this.el.addEventListener("keydown", (event) => {
+constructor(app) { this.app = app; this.el = byId("entryVeil"); }
+bind() {
+const enter = (event) => { event.preventDefault(); this.app.enter(); };
+this.el.addEventListener("pointerdown", enter, { passive: false });
+this.el.addEventListener("click", enter);
+this.el.addEventListener("keydown", (event) => {
     if (event.key === "Enter" || event.key === " ") enter(event);
-  });
+});
 }
-  dismiss() {
-  this.el.classList.add("hidden");
-  setTimeout(() => { this.el.hidden = true; }, 750);
+dismiss() {
+this.el.classList.add("hidden");
+setTimeout(() => { this.el.hidden = true; }, 750);
 }
 }
 
 class WakeLock {
-  constructor() { this.sentinel = null; }
+constructor() { this.sentinel = null; }
 async request() {
-  if (!("wakeLock" in navigator) || this.sentinel) return;
-  if (document.visibilityState !== "visible") return;
-  try {
+if (!("wakeLock" in navigator) || this.sentinel) return;
+if (document.visibilityState !== "visible") return;
+try {
     this.sentinel = await navigator.wakeLock.request("screen");
     this.sentinel.addEventListener("release", () => { this.sentinel = null; });
-  } catch (_) { this.sentinel = null; }
+} catch (_) { this.sentinel = null; }
 }
 async release() {
-  const sentinel = this.sentinel; this.sentinel = null;
-  if (!sentinel) return;
-  try { await sentinel.release(); } catch(_){}
+const sentinel = this.sentinel; this.sentinel = null;
+if (!sentinel) return;
+try { await sentinel.release(); } catch(_){}
 }
 }
 class TelemetryDrawer {
-  constructor(app) {
-  this.app = app;
-  this.el = byId("telemetryDrawer");
-  this.drawerButton = byId("btnDrawer");
-  this.valleys = byId("t-valleys");
-  this.share = byId("t-share");
-  this.noticeEl = byId("t-notice");
-  this.regimeEl = byId("t-regime");
-  this.heartbeatEl = byId("t-heartbeat");
-  this.roster = byId("t-roster");
-  this.rosterCount = byId("t-roster-count");
-  this.fields = {};
-  for (const id of ["day", "cycle", "bloom", "lam-circle", "lam-world", "deff", "dominance", "trust", "warnings", "archive", "seat", "transport", "rtt", "window"]) {
+constructor(app) {
+this.app = app;
+this.el = byId("telemetryDrawer");
+this.drawerButton = byId("btnDrawer");
+this.valleys = byId("t-valleys");
+this.share = byId("t-share");
+this.noticeEl = byId("t-notice");
+this.regimeEl = byId("t-regime");
+this.heartbeatEl = byId("t-heartbeat");
+this.roster = byId("t-roster");
+this.rosterCount = byId("t-roster-count");
+this.fields = {};
+for (const id of ["day", "cycle", "bloom", "lam-circle", "lam-world", "deff", "dominance", "trust", "warnings", "archive", "seat", "transport", "rtt", "window"]) {
     this.fields[id] = byId(`t-${id}`);
-  }
-  this.open = false; this.mode = "solo"; this.status = "solo"; this.latency = null; this.resetTimer = null;
 }
-  bind() {
-  this.drawerButton.addEventListener("click", () => this.toggle());
-  byId("btnCloseDrawer").addEventListener("click", () => this.hide());
-  byId("t-copy").addEventListener("click", () => this.copy());
-  byId("t-reconnect").addEventListener("click", () => this.app.reconnect());
-  byId("t-leave").addEventListener("click", () => this.app.leave());
-  this.heartbeatEl.addEventListener("click", () => this.app.toggleHeartbeat());
-  const reset = byId("t-reset");
-  reset.addEventListener("pointerdown", (event) => { event.preventDefault(); this.beginReset(reset); });
-  reset.addEventListener("pointerup", () => this.cancelReset(reset));
-  reset.addEventListener("pointerleave", () => this.cancelReset(reset));
-  this.setHeartbeat(this.app.synth.heartbeatEnabled);
-  this.share.textContent = this.app.shareUrl();
+this.open = false; this.mode = "solo"; this.status = "solo"; this.latency = null; this.resetTimer = null;
 }
-  set(id, value) { const node = this.fields[id]; if (node) node.textContent = value; }
-  format(value, digits = 2) { const parsed = Number(value); return Number.isFinite(parsed) ? parsed.toFixed(digits) : "-"; }
-  show() { this.open = true; this.el.classList.add("open"); this.drawerButton.classList.add("active"); this.share.textContent = this.app.shareUrl(); }
-  hide() { this.open = false; this.el.classList.remove("open"); this.drawerButton.classList.remove("active"); }
-  toggle() { if (this.open) this.hide(); else this.show(); }
-  setStatus(status) {
-  if (!status) return;
-  this.mode = status.mode || this.mode; this.status = status.status || this.status;
-  this.set("transport", `${this.mode} / ${this.status}`);
+bind() {
+this.drawerButton.addEventListener("click", () => this.toggle());
+byId("btnCloseDrawer").addEventListener("click", () => this.hide());
+byId("t-copy").addEventListener("click", () => this.copy());
+byId("t-reconnect").addEventListener("click", () => this.app.reconnect());
+byId("t-leave").addEventListener("click", () => this.app.leave());
+this.heartbeatEl.addEventListener("click", () => this.app.toggleHeartbeat());
+const reset = byId("t-reset");
+reset.addEventListener("pointerdown", (event) => { event.preventDefault(); this.beginReset(reset); });
+reset.addEventListener("pointerup", () => this.cancelReset(reset));
+reset.addEventListener("pointerleave", () => this.cancelReset(reset));
+this.setHeartbeat(this.app.synth.heartbeatEnabled);
+this.share.textContent = this.app.shareUrl();
 }
-  setLatency(value) {
-  this.latency = value;
-  this.set("rtt", Number.isFinite(Number(value)) ? `${round(Number(value))} ms` : "-");
+set(id, value) { const node = this.fields[id]; if (node) node.textContent = value; }
+format(value, digits = 2) { const parsed = Number(value); return Number.isFinite(parsed) ? parsed.toFixed(digits) : "-"; }
+show() { this.open = true; this.el.classList.add("open"); this.drawerButton.classList.add("active"); this.share.textContent = this.app.shareUrl(); }
+hide() { this.open = false; this.el.classList.remove("open"); this.drawerButton.classList.remove("active"); }
+toggle() { if (this.open) this.hide(); else this.show(); }
+setStatus(status) {
+if (!status) return;
+this.mode = status.mode || this.mode; this.status = status.status || this.status;
+this.set("transport", `${this.mode} / ${this.status}`);
 }
-  setHeartbeat(enabled) {
-  this.heartbeatEl.textContent = enabled ? "Heartbeat on" : "Heartbeat off";
-  this.heartbeatEl.setAttribute("aria-pressed", enabled ? "true" : "false");
+setLatency(value) {
+this.latency = value;
+this.set("rtt", Number.isFinite(Number(value)) ? `${round(Number(value))} ms` : "-");
 }
-  notice(notice) {
-  if (!notice) return;
-  const code = notice.code || notice.t || "notice";
-  const reason = notice.reason ? String(notice.reason) : "";
-  this.noticeEl.textContent = reason ? `${code}: ${reason}` : String(code);
+setHeartbeat(enabled) {
+this.heartbeatEl.textContent = enabled ? "Heartbeat on" : "Heartbeat off";
+this.heartbeatEl.setAttribute("aria-pressed", enabled ? "true" : "false");
 }
-  update(state) {
-  const solo = !state || state.solo;
-  const alpha = state && state.alpha ? state.alpha : null;
-  const circle = state && state.circle ? state.circle : null;
-  const trust = state && state.trust ? state.trust : null;
-  const trecena = state && state.trecena ? state.trecena : null;
-  const archive = state && state.archive ? state.archive : null;
-  const regime = alpha ? String(alpha.regime) : (solo ? "practice" : "metastable");
-  this.set("day", solo ? "Practice" : `${state.tzolkin || "-"}`);
-  this.set("cycle", solo ? "-" : (state.wayeb ? "Wayeb'" : `Trecena ${trecena ? trecena.days : 0}/13`));
-  this.regimeEl.textContent = regime;
-  this.regimeEl.className = `badge ${regime}`;
-  this.set("bloom", solo || !circle ? "-" : this.format(circle.bloom, 3));
-  this.set("lam-circle", solo || !trust ? "-" : this.format(trust.circle.lam2, 3));
-  this.set("lam-world", solo || !trust ? "-" : this.format(trust.world.lam2, 3));
-  this.set("deff", solo || !circle ? "-" : this.format(circle.d_eff, 2));
-  this.set("dominance", solo || !circle ? "-" : `${this.format(circle.dominance, 2)} / ${circle.dominant_seat == null ? "-" : circle.dominant_seat}`);
-  const mean = trust ? this.format(trust.circle.mean, 2) : "-";
-  const weak = trust && isArr(trust.circle.weakest) ? trust.circle.weakest : null;
-  this.set("trust", weak ? `${mean} / ${weak[0]}-${weak[1]} ${this.format(weak[2], 2)}` : mean);
-  this.set("warnings", state && isArr(state.warnings) && state.warnings.length ? state.warnings.join(", ") : "-");
-  this.set("archive", solo || !archive ? "-" : `${archive.tablets || 0} / ${archive.latest ? String(archive.latest).slice(0, 10) : "none"}`);
-  this.set("seat", `${this.app.mySeat == null ? "-" : this.app.mySeat} / ${this.app.myBiome}`);
-  this.set("transport", `${this.mode} / ${this.status}`);
-  this.set("rtt", Number.isFinite(this.latency) ? `${this.latency} ms` : "-");
-  this.set("window", solo ? "-" : String(state.window));
-  const biomes = state && isArr(state.biomes) ? state.biomes : [];
-  this.valleys.innerHTML = BIOME_KEYS.map((key) => {
+notice(notice) {
+if (!notice) return;
+const code = notice.code || notice.t || "notice";
+const reason = notice.reason ? String(notice.reason) : "";
+this.noticeEl.textContent = reason ? `${code}: ${reason}` : String(code);
+}
+update(state) {
+const solo = !state || state.solo;
+const alpha = state && state.alpha ? state.alpha : null;
+const circle = state && state.circle ? state.circle : null;
+const trust = state && state.trust ? state.trust : null;
+const trecena = state && state.trecena ? state.trecena : null;
+const archive = state && state.archive ? state.archive : null;
+const regime = alpha ? String(alpha.regime) : (solo ? "practice" : "metastable");
+this.set("day", solo ? "Practice" : `${state.tzolkin || "-"}`);
+this.set("cycle", solo ? "-" : (state.wayeb ? "Wayeb'" : `Trecena ${trecena ? trecena.days : 0}/13`));
+this.regimeEl.textContent = regime;
+this.regimeEl.className = `badge ${regime}`;
+this.set("bloom", solo || !circle ? "-" : this.format(circle.bloom, 3));
+this.set("lam-circle", solo || !trust ? "-" : this.format(trust.circle.lam2, 3));
+this.set("lam-world", solo || !trust ? "-" : this.format(trust.world.lam2, 3));
+this.set("deff", solo || !circle ? "-" : this.format(circle.d_eff, 2));
+this.set("dominance", solo || !circle ? "-" : `${this.format(circle.dominance, 2)} / ${circle.dominant_seat == null ? "-" : circle.dominant_seat}`);
+const mean = trust ? this.format(trust.circle.mean, 2) : "-";
+const weak = trust && isArr(trust.circle.weakest) ? trust.circle.weakest : null;
+this.set("trust", weak ? `${mean} / ${weak[0]}-${weak[1]} ${this.format(weak[2], 2)}` : mean);
+this.set("warnings", state && isArr(state.warnings) && state.warnings.length ? state.warnings.join(", ") : "-");
+this.set("archive", solo || !archive ? "-" : `${archive.tablets || 0} / ${archive.latest ? String(archive.latest).slice(0, 10) : "none"}`);
+this.set("seat", `${this.app.mySeat == null ? "-" : this.app.mySeat} / ${this.app.myBiome}`);
+this.set("transport", `${this.mode} / ${this.status}`);
+this.set("rtt", Number.isFinite(this.latency) ? `${this.latency} ms` : "-");
+this.set("window", solo ? "-" : String(state.window));
+const biomes = state && isArr(state.biomes) ? state.biomes : [];
+this.valleys.innerHTML = BIOME_KEYS.map((key) => {
     const meta = BIOME_META[key];
     const data = biomes.find((item) => item && item.name === key);
     const eco = data ? clamp(num(data.eco, 0), 0, 1) : 0;
     const surplus = data ? clamp(num(data.surplus, 0), 0, 1) : 0;
     const colour = data && data.famine ? "#e84838" : meta.color;
     return `<div class="valley-stat"><div class="valley-stat-top" style="color:${meta.color}"><span>${meta.label}</span><span>eco ${this.format(eco, 2)} / food ${this.format(surplus, 2)}</span></div><div class="bar-track"><div class="bar-fill" style="width:${round(eco * 100)}%;background:${colour}"></div></div><div class="bar-track"><div class="bar-fill" style="width:${round(surplus * 100)}%;background:#ffd166"></div></div></div>`;
-  }).join("");
-  this.share.textContent = this.app.shareUrl();
-  this.updateRoster(state);
-  this.updateHost(state);
+}).join("");
+this.share.textContent = this.app.shareUrl();
+this.updateRoster(state);
+this.updateHost(state);
 }
-  updateRoster(state) {
-  if (!this.roster || !this.rosterCount) return;
-  const seats = state && isArr(state.seats) ? state.seats : [];
-  const connected = seats
+updateRoster(state) {
+if (!this.roster || !this.rosterCount) return;
+const seats = state && isArr(state.seats) ? state.seats : [];
+const connected = seats
     .filter((seat) => seat && seat.connected && isInt(seat.seat))
     .sort((left, right) => left.seat - right.seat);
-  const seatSix = seats.find((seat) => seat && seat.seat === 6);
-  const auto = !!(seatSix && !seatSix.connected && isArr(state.score) && state.score.some((item) => isArr(item) && item[0] === 6));
-  this.rosterCount.textContent = `${connected.length}/7`;
-  const rows = connected.map((seat) => {
+const seatSix = seats.find((seat) => seat && seat.seat === 6);
+const auto = !!(seatSix && !seatSix.connected && isArr(state.score) && state.score.some((item) => isArr(item) && item[0] === 6));
+this.rosterCount.textContent = `${connected.length}/7`;
+const rows = connected.map((seat) => {
     const color = seat.role === "trickster" ? TRICKSTER : biomeMeta(seat.biome).rgb;
     const peerDraft = this.app.drafts.get(seat.seat);
     const count = seat.seat === this.app.mySeat
@@ -2569,118 +2595,118 @@ class TelemetryDrawer {
       `${biomeMeta(seat.biome).label} / ${seat.role}`,
       `${count} note${count === 1 ? "" : "s"}`,
     );
-  });
-  if (auto) {
+});
+if (auto) {
     const count = state.score.filter((item) => isArr(item) && item[0] === 6).length;
     rows.push(rosterRow(TRICKSTER, "S6", "Trickster", " (auto)", "AUTO / trickster", `${count} note${count === 1 ? "" : "s"}`));
-  }
-  if (!rows.length) {
+}
+if (!rows.length) {
     const empty = document.createElement("div");
     empty.className = "hint";
     empty.textContent = "No voices yet";
     rows.push(empty);
-  }
-  this.roster.replaceChildren(...rows);
 }
-  updateHost(state) {
-  const reset = byId("t-reset");
-  if (!reset) return;
-  const seats = state && isArr(state.seats) ? state.seats : [];
-  const connected = seats.filter((seat) => seat && seat.connected && isInt(seat.seat)).map((seat) => seat.seat);
-  const host = connected.length ? Math.min(...connected) : null;
-  reset.hidden = !(state && !state.solo && host !== null && host === this.app.mySeat);
+this.roster.replaceChildren(...rows);
+}
+updateHost(state) {
+const reset = byId("t-reset");
+if (!reset) return;
+const seats = state && isArr(state.seats) ? state.seats : [];
+const connected = seats.filter((seat) => seat && seat.connected && isInt(seat.seat)).map((seat) => seat.seat);
+const host = connected.length ? Math.min(...connected) : null;
+reset.hidden = !(state && !state.solo && host !== null && host === this.app.mySeat);
 }
 async copy() {
-  const url = this.app.shareUrl();
-  this.share.textContent = url;
-  try { await navigator.clipboard.writeText(url); this.notice({ code: "link", reason: "copied" }); }
-  catch (_) { this.notice({ code: "link", reason: "long-press the URL to copy" }); }
+const url = this.app.shareUrl();
+this.share.textContent = url;
+try { await navigator.clipboard.writeText(url); this.notice({ code: "link", reason: "copied" }); }
+catch (_) { this.notice({ code: "link", reason: "long-press the URL to copy" }); }
 }
-  beginReset(button) {
-  this.cancelReset(button);
-  button.textContent = "Hold...";
-  this.resetTimer = setTimeout(() => { this.resetTimer = null; button.textContent = "Reset circle"; this.app.resetRoom(); }, 1200);
+beginReset(button) {
+this.cancelReset(button);
+button.textContent = "Hold...";
+this.resetTimer = setTimeout(() => { this.resetTimer = null; button.textContent = "Reset circle"; this.app.resetRoom(); }, 1200);
 }
-  cancelReset(button) {
-  if (this.resetTimer !== null) { clearTimeout(this.resetTimer); this.resetTimer = null; }
-  button.textContent = "Reset circle";
+cancelReset(button) {
+if (this.resetTimer !== null) { clearTimeout(this.resetTimer); this.resetTimer = null; }
+button.textContent = "Reset circle";
 }
 }
 
 class TabletOverlay {
-  constructor(app) {
-  this.app = app;
-  this.el = byId("tabletOverlay");
-  this.card = this.el.querySelector(".tablet-card");
-  this.canvas = byId("tabletGrid");
-  this.ctx = this.canvas.getContext("2d");
-  this.title = byId("tablet-title");
-  this.verse = byId("tablet-verse");
-  this.hash = byId("tablet-hash");
-  this.parent = byId("tablet-parent");
-  this.trecena = byId("tablet-trecena");
-  this.lineage = byId("tablet-lineage");
-  this.queue = []; this.open = false; this.timer = null;
+constructor(app) {
+this.app = app;
+this.el = byId("tabletOverlay");
+this.card = this.el.querySelector(".tablet-card");
+this.canvas = byId("tabletGrid");
+this.ctx = this.canvas.getContext("2d");
+this.title = byId("tablet-title");
+this.verse = byId("tablet-verse");
+this.hash = byId("tablet-hash");
+this.parent = byId("tablet-parent");
+this.trecena = byId("tablet-trecena");
+this.lineage = byId("tablet-lineage");
+this.queue = []; this.open = false; this.timer = null;
 }
-  bind() {
-  this.el.addEventListener("click", () => this.dismiss());
-  byId("tablet-dismiss").addEventListener("click", () => this.dismiss());
-  addEventListener("keydown", (event) => { if (this.open && event.key === "Escape") this.dismiss(); });
+bind() {
+this.el.addEventListener("click", () => this.dismiss());
+byId("tablet-dismiss").addEventListener("click", () => this.dismiss());
+addEventListener("keydown", (event) => { if (this.open && event.key === "Escape") this.dismiss(); });
 }
-  valid(frame) {
-  if (!frame || typeof frame !== "object") return false;
-  const tablet = frame.tablet;
-  if (!tablet || typeof tablet !== "object") return false;
-  if (typeof tablet.tablet_hash !== "string") return false;
-  const grid = frame.grid;
-  if (!isArr(grid) || grid.length !== 16) return false;
-  return grid.every((row) => isArr(row) && row.length === 16);
+valid(frame) {
+if (!frame || typeof frame !== "object") return false;
+const tablet = frame.tablet;
+if (!tablet || typeof tablet !== "object") return false;
+if (typeof tablet.tablet_hash !== "string") return false;
+const grid = frame.grid;
+if (!isArr(grid) || grid.length !== 16) return false;
+return grid.every((row) => isArr(row) && row.length === 16);
 }
-  enqueue(frame) {
-  if (!this.valid(frame)) return;
-  this.queue.push(frame);
-  if (this.queue.length > 2) this.queue.shift();
-  if (!this.open && this.timer === null) this.schedule();
+enqueue(frame) {
+if (!this.valid(frame)) return;
+this.queue.push(frame);
+if (this.queue.length > 2) this.queue.shift();
+if (!this.open && this.timer === null) this.schedule();
 }
-  schedule() {
-  if (this.timer !== null) return;
-  this.timer = setTimeout(() => { this.timer = null; this.showNext(); }, 3000);
+schedule() {
+if (this.timer !== null) return;
+this.timer = setTimeout(() => { this.timer = null; this.showNext(); }, 3000);
 }
-  showNext() {
-  if (this.open || this.queue.length === 0) return;
-  const frame = this.queue.shift();
-  const tablet = frame.tablet || {};
-  const verified = frame.verified === true;
-  this.card.style.filter = verified ? "" : "grayscale(.7) brightness(.75)";
-  this.title.textContent = String(tablet.epoch_title || "Clay Tablet Sealed");
-  this.verse.textContent = String(tablet.epoch_verse || "");
-  this.hash.textContent = String(tablet.tablet_hash || "-");
-  this.parent.textContent = frame.parent_hash ? String(frame.parent_hash) : "genesis";
-  const trecena = frame.trecena || {};
-  const positive = Number(trecena.positive_days);
-  const growth = Number(trecena.net_growth);
-  const mean = Number(trecena.mean_d_eff);
-  this.trecena.textContent = `${Number.isFinite(positive) ? positive : "-"} days / growth ${Number.isFinite(growth) ? growth.toFixed(3) : "-"} / D_eff ${Number.isFinite(mean) ? mean.toFixed(2) : "-"}`;
-  const names = isArr(tablet.lineage_names) ? tablet.lineage_names : [];
-  const skills = isArr(tablet.preserved_skills) ? tablet.preserved_skills : [];
-  this.lineage.textContent = [...names, ...skills].join(" / ") || "-";
-  this.drawGrid(frame.grid);
-  this.el.classList.add("visible");
-  this.open = true;
+showNext() {
+if (this.open || this.queue.length === 0) return;
+const frame = this.queue.shift();
+const tablet = frame.tablet || {};
+const verified = frame.verified === true;
+this.card.style.filter = verified ? "" : "grayscale(.7) brightness(.75)";
+this.title.textContent = String(tablet.epoch_title || "Clay Tablet Sealed");
+this.verse.textContent = String(tablet.epoch_verse || "");
+this.hash.textContent = String(tablet.tablet_hash || "-");
+this.parent.textContent = frame.parent_hash ? String(frame.parent_hash) : "genesis";
+const trecena = frame.trecena || {};
+const positive = Number(trecena.positive_days);
+const growth = Number(trecena.net_growth);
+const mean = Number(trecena.mean_d_eff);
+this.trecena.textContent = `${Number.isFinite(positive) ? positive : "-"} days / growth ${Number.isFinite(growth) ? growth.toFixed(3) : "-"} / D_eff ${Number.isFinite(mean) ? mean.toFixed(2) : "-"}`;
+const names = isArr(tablet.lineage_names) ? tablet.lineage_names : [];
+const skills = isArr(tablet.preserved_skills) ? tablet.preserved_skills : [];
+this.lineage.textContent = [...names, ...skills].join(" / ") || "-";
+this.drawGrid(frame.grid);
+this.el.classList.add("visible");
+this.open = true;
 }
-  dismiss() {
-  if (!this.open) return;
-  this.open = false;
-  this.el.classList.remove("visible");
-  if (this.queue.length) this.schedule();
+dismiss() {
+if (!this.open) return;
+this.open = false;
+this.el.classList.remove("visible");
+if (this.queue.length) this.schedule();
 }
-  drawGrid(grid) {
-  if (!this.ctx) return;
-  this.canvas.width = 16;
-  this.canvas.height = 16;
-  const ctx = this.ctx;
-  ctx.clearRect(0, 0, 16, 16);
-  for (let y = 0; y < 16; y++) {
+drawGrid(grid) {
+if (!this.ctx) return;
+this.canvas.width = 16;
+this.canvas.height = 16;
+const ctx = this.ctx;
+ctx.clearRect(0, 0, 16, 16);
+for (let y = 0; y < 16; y++) {
     const row = isArr(grid[y]) ? grid[y] : [];
     for (let x = 0; x < 16; x++) {
       const value = clamp(num(row[x], 0), 0, 255);
@@ -2688,222 +2714,222 @@ class TabletOverlay {
       ctx.fillStyle = rgba(rgbMix([9, 12, 18], GOLD, t), 0.35 + 0.65 * t);
       ctx.fillRect(x, y, 1, 1);
     }
-  }
+}
 }
 }
 class App {
-  constructor() {
-  this.roomId = resolveRoom();
-  this.name = resolveName();
-  this.beat = new BeatSync();
-  this.synth = new SynthEngine();
-  this.synth.beatSync = this.beat;
-  this.renderer = new StageRenderer(byId("stage"), this.beat);
-  this.canvas = byId("stage");
-  this.hud = new Hud(this);
-  this.dock = new Dock(this);
-  this.telemetry = new TelemetryDrawer(this);
-  this.tablet = new TabletOverlay(this);
-  this.veil = new EntryVeil(this);
-  this.wakeLock = new WakeLock();
-  this.transport = new TransportDirector({ roomId: this.roomId, name: this.name, observer: STAGE });
-  this.input = new InputController(this);
-  this.mySeat = null; this.myBiome = "river_clay"; this.myRole = "valley"; this.observer = false;
-  this.audioOverride = null; this.badge = byId("stageBadge");
-  this.state = null; this.entered = false; this.notesThisWindow = new Map();
-  this.pendingGlyph = null; this.glyphLockWindow = null; this.localEchoes = []; this.recentNotes = [];
-  this.lastEventKey = ""; this.firstState = true; this.frameHandle = null; this.lastFrame = 0; this.lastError = null;
-  this.activeStone = 0; this.stagedSteps = new Map(); this.armedGlyph = null; this.drafts = new Map();
-  this.stageTimer = null; this.stageDirty = false; this.stageRetry = 0; this.pointer = null;
+constructor() {
+this.roomId = resolveRoom();
+this.name = resolveName();
+this.beat = new BeatSync();
+this.synth = new SynthEngine();
+this.synth.beatSync = this.beat;
+this.renderer = new StageRenderer(byId("stage"), this.beat);
+this.canvas = byId("stage");
+this.hud = new Hud(this);
+this.dock = new Dock(this);
+this.telemetry = new TelemetryDrawer(this);
+this.tablet = new TabletOverlay(this);
+this.veil = new EntryVeil(this);
+this.wakeLock = new WakeLock();
+this.transport = new TransportDirector({ roomId: this.roomId, name: this.name, observer: STAGE });
+this.input = new InputController(this);
+this.mySeat = null; this.myBiome = "river_clay"; this.myRole = "valley"; this.observer = false;
+this.audioOverride = null; this.badge = byId("stageBadge");
+this.state = null; this.entered = false; this.notesThisWindow = new Map();
+this.pendingGlyph = null; this.glyphLockWindow = null; this.localEchoes = []; this.recentNotes = [];
+this.lastEventKey = ""; this.firstState = true; this.frameHandle = null; this.lastFrame = 0; this.lastError = null;
+this.activeStone = 0; this.stagedSteps = new Map(); this.armedGlyph = null; this.drafts = new Map();
+this.stageTimer = null; this.stageDirty = false; this.stageRetry = 0; this.pointer = null;
 }
-  start() {
-  this.transport.on("frame", (frame) => this.applyFrame(frame));
-  this.transport.on("status", (status) => this.telemetry.setStatus(status));
-  this.transport.on("latency", (value) => this.telemetry.setLatency(value));
-  this.transport.on("notice", (notice) => this.telemetry.notice(notice));
-  this.transport.onDiagnostic(({ type, error }) => this.reportError(type, error));
-  this.hud.bind(); this.dock.bind(); this.telemetry.bind(); this.tablet.bind(); this.veil.bind();
-  this.hud.setAudioMode(this.audioMode());
-  this.telemetry.setHeartbeat(this.synth.heartbeatEnabled);
-  if (STAGE && this.badge) {
+start() {
+this.transport.on("frame", (frame) => this.applyFrame(frame));
+this.transport.on("status", (status) => this.telemetry.setStatus(status));
+this.transport.on("latency", (value) => this.telemetry.setLatency(value));
+this.transport.on("notice", (notice) => this.telemetry.notice(notice));
+this.transport.onDiagnostic(({ type, error }) => this.reportError(type, error));
+this.hud.bind(); this.dock.bind(); this.telemetry.bind(); this.tablet.bind(); this.veil.bind();
+this.hud.setAudioMode(this.audioMode());
+this.telemetry.setHeartbeat(this.synth.heartbeatEnabled);
+if (STAGE && this.badge) {
     this.badge.hidden = false;
     this.badge.textContent = `${location.origin}/?room=${this.roomId}`;
-  }
-  addEventListener("resize", () => this.renderer.resizeCanvas());
-  if (window.visualViewport) window.visualViewport.addEventListener("resize", () => this.renderer.resizeCanvas());
-  addEventListener("orientationchange", () => setTimeout(() => this.renderer.resizeCanvas(), 120));
-  addEventListener("online", () => this.transport.wake());
-  document.addEventListener("visibilitychange", () => this.onVisibility());
-  addEventListener("pagehide", () => this.transport.suspend());
-  addEventListener("pageshow", () => this.transport.wake());
-  this.canvas.addEventListener("pointerdown", (event) => this.onHorizonDown(event), { passive: false });
-  this.canvas.addEventListener("pointermove", (event) => this.onHorizonMove(event), { passive: false });
-  this.canvas.addEventListener("pointerup", (event) => this.onHorizonUp(event), { passive: false });
-  this.canvas.addEventListener("pointercancel", (event) => this.onHorizonUp(event), { passive: false });
-  this.dock.setActiveStone(this.activeStone);
-  this.transport.start();
-  this.renderer.resizeCanvas();
-  this.startLoop();
 }
-  onVisibility() {
-  if (document.visibilityState === "visible") {
+addEventListener("resize", () => this.renderer.resizeCanvas());
+if (window.visualViewport) window.visualViewport.addEventListener("resize", () => this.renderer.resizeCanvas());
+addEventListener("orientationchange", () => setTimeout(() => this.renderer.resizeCanvas(), 120));
+addEventListener("online", () => this.transport.wake());
+document.addEventListener("visibilitychange", () => this.onVisibility());
+addEventListener("pagehide", () => this.transport.suspend());
+addEventListener("pageshow", () => this.transport.wake());
+this.canvas.addEventListener("pointerdown", (event) => this.onHorizonDown(event), { passive: false });
+this.canvas.addEventListener("pointermove", (event) => this.onHorizonMove(event), { passive: false });
+this.canvas.addEventListener("pointerup", (event) => this.onHorizonUp(event), { passive: false });
+this.canvas.addEventListener("pointercancel", (event) => this.onHorizonUp(event), { passive: false });
+this.dock.setActiveStone(this.activeStone);
+this.transport.start();
+this.renderer.resizeCanvas();
+this.startLoop();
+}
+onVisibility() {
+if (document.visibilityState === "visible") {
     this.wakeLock.request(); this.transport.wake();
     if (this.synth.ctx && this.synth.ctx.state === "suspended") this.synth.ctx.resume().catch(() => {});
     this.synth.setVisible(true); this.startLoop();
-  } else {
+} else {
     this.synth.setVisible(false); this.stopLoop(); this.transport.suspend();
-  }
+}
 }
 async enter() {
-  if (this.entered) return;
-  this.entered = true;
-  const ok = await this.synth.unlock();
-  if (this.state) {
+if (this.entered) return;
+this.entered = true;
+const ok = await this.synth.unlock();
+if (this.state) {
     this.safeAudio(() => this.synth.applyState(this.state));
     this.safeAudio(() => this.synth.setScore(this.state));
-  }
-  this.veil.dismiss(); this.wakeLock.request();
-  this.hud.setAudioMode(this.audioMode());
-  this.telemetry.setHeartbeat(this.synth.heartbeatEnabled);
-  if (!ok) this.telemetry.notice({ code: "audio", reason: "visuals only" });
 }
-  shareUrl() {
-  try { const url = new URL(location.href); url.searchParams.set("room", this.roomId); url.hash = ""; return url.toString(); }
-  catch (_) { return `?room=${this.roomId}`; }
+this.veil.dismiss(); this.wakeLock.request();
+this.hud.setAudioMode(this.audioMode());
+this.telemetry.setHeartbeat(this.synth.heartbeatEnabled);
+if (!ok) this.telemetry.notice({ code: "audio", reason: "visuals only" });
 }
-  playStone(stone) {
-  if (!this.entered || STAGE) return;
-  if (!isInt(stone) || stone < 0 || stone > 4) return;
-  if (this.notesFor(this.mySeat) >= PROTOCOL.note_cap) { this.synth.thud(); return; }
-  const phase = Math.floor(this.beat.phase(performance.now())) % 16;
-  this.dock.press(stone);
-  this.renderer.note(this.mySeat, stone, phase);
-  this.safeAudio(() => this.synth.playLocal(stone));
-  this.rememberEcho(stone);
-  const sent = this.transport.send({ t: "note", stone, phase });
-  if (sent) this.bumpNotes(this.mySeat, 1);
-  else this.rollbackEcho(stone);
+shareUrl() {
+try { const url = new URL(location.href); url.searchParams.set("room", this.roomId); url.hash = ""; return url.toString(); }
+catch (_) { return `?room=${this.roomId}`; }
 }
-  selectStone(stone) {
-  if (!this.entered || STAGE) return;
-  if (!isInt(stone) || stone < 0 || stone > 4) return;
-  this.activeStone = stone;
-  this.dock.setActiveStone(stone);
-  this.dock.press(stone);
-  this.renderer.activeStone = stone;
-  this.safeAudio(() => this.synth.playLocal(stone));
+playStone(stone) {
+if (!this.entered || STAGE) return;
+if (!isInt(stone) || stone < 0 || stone > 4) return;
+if (this.notesFor(this.mySeat) >= PROTOCOL.note_cap) { this.synth.thud(); return; }
+const phase = Math.floor(this.beat.phase(performance.now())) % 16;
+this.dock.press(stone);
+this.renderer.note(this.mySeat, stone, phase);
+this.safeAudio(() => this.synth.playLocal(stone));
+this.rememberEcho(stone);
+const sent = this.transport.send({ t: "note", stone, phase });
+if (sent) this.bumpNotes(this.mySeat, 1);
+else this.rollbackEcho(stone);
 }
-  toggleStep(phase) {
-  if (!this.entered || STAGE) return;
-  phase = round(num(phase, -1));
-  if (phase < 0 || phase > 15) return;
-  const existing = this.stagedSteps.get(phase);
-  if (existing === this.activeStone) {
+selectStone(stone) {
+if (!this.entered || STAGE) return;
+if (!isInt(stone) || stone < 0 || stone > 4) return;
+this.activeStone = stone;
+this.dock.setActiveStone(stone);
+this.dock.press(stone);
+this.renderer.activeStone = stone;
+this.safeAudio(() => this.synth.playLocal(stone));
+}
+toggleStep(phase) {
+if (!this.entered || STAGE) return;
+phase = round(num(phase, -1));
+if (phase < 0 || phase > 15) return;
+const existing = this.stagedSteps.get(phase);
+if (existing === this.activeStone) {
     this.stagedSteps.delete(phase);
-  } else {
+} else {
     if (existing === undefined && this.stagedSteps.size >= PROTOCOL.note_cap) { this.synth.thud(); return; }
     this.stagedSteps.set(phase, this.activeStone);
-  }
-  this.stageDirty = true;
-  this.renderer.setStaged(this.stagedSteps);
-  this.renderer.activeStone = this.activeStone;
-  this.safeAudio(() => this.synth.playLocal(this.activeStone));
-  if (this.state) this.telemetry.updateRoster(this.state);
-  this.scheduleStage();
 }
-  clearBar() {
-  if (!this.entered || STAGE) return;
-  this.stagedSteps.clear();
-  this.stageDirty = true;
-  this.renderer.setStaged(this.stagedSteps);
-  this.safeAudio(() => this.synth.thud());
-  if (this.state) this.telemetry.updateRoster(this.state);
-  this.scheduleStage();
+this.stageDirty = true;
+this.renderer.setStaged(this.stagedSteps);
+this.renderer.activeStone = this.activeStone;
+this.safeAudio(() => this.synth.playLocal(this.activeStone));
+if (this.state) this.telemetry.updateRoster(this.state);
+this.scheduleStage();
 }
-  scheduleStage() {
-  if (this.stageTimer !== null) clearTimeout(this.stageTimer);
-  this.stageTimer = setTimeout(() => { this.stageTimer = null; this.flushStage(); }, 120);
+clearBar() {
+if (!this.entered || STAGE) return;
+this.stagedSteps.clear();
+this.stageDirty = true;
+this.renderer.setStaged(this.stagedSteps);
+this.safeAudio(() => this.synth.thud());
+if (this.state) this.telemetry.updateRoster(this.state);
+this.scheduleStage();
 }
-  flushStage() {
-  if (!this.entered) return;
-  const steps = Array.from(this.stagedSteps.entries()).sort((left, right) => left[0] - right[0]);
-  const sent = this.transport.send({ t: "stage", steps, glyph: this.armedGlyph });
-  if (!sent) { this.synth.thud(); return; }
-  this.stageDirty = false;
+scheduleStage() {
+if (this.stageTimer !== null) clearTimeout(this.stageTimer);
+this.stageTimer = setTimeout(() => { this.stageTimer = null; this.flushStage(); }, 120);
 }
-  syncStaged() {
-  const own = this.state && isArr(this.state.score)
+flushStage() {
+if (!this.entered) return;
+const steps = Array.from(this.stagedSteps.entries()).sort((left, right) => left[0] - right[0]);
+const sent = this.transport.send({ t: "stage", steps, glyph: this.armedGlyph });
+if (!sent) { this.synth.thud(); return; }
+this.stageDirty = false;
+}
+syncStaged() {
+const own = this.state && isArr(this.state.score)
     ? this.state.score.filter((item) => item[0] === this.mySeat).map((item) => [item[1], item[2]])
     : [];
-  this.stagedSteps = new Map(own);
-  this.stageDirty = false;
-  this.renderer.setStaged(this.stagedSteps);
+this.stagedSteps = new Map(own);
+this.stageDirty = false;
+this.renderer.setStaged(this.stagedSteps);
 }
-  tapGlyph(intent) {
-  if (!this.entered || STAGE) return;
-  if (!GLYPH_ORDER.includes(intent)) return;
-  if (!this.legalGlyphs().includes(intent)) { this.synth.thud(); this.dock.reject(intent); return; }
-  this.armedGlyph = this.armedGlyph === intent ? null : intent;
-  this.dock.setArmed(this.armedGlyph);
-  this.renderer.armedGlyph = this.armedGlyph;
-  this.stageDirty = true;
-  this.scheduleStage();
+tapGlyph(intent) {
+if (!this.entered || STAGE) return;
+if (!GLYPH_ORDER.includes(intent)) return;
+if (!this.legalGlyphs().includes(intent)) { this.synth.thud(); this.dock.reject(intent); return; }
+this.armedGlyph = this.armedGlyph === intent ? null : intent;
+this.dock.setArmed(this.armedGlyph);
+this.renderer.armedGlyph = this.armedGlyph;
+this.stageDirty = true;
+this.scheduleStage();
 }
-  legalGlyphs() {
-  if (!this.state || !isArr(this.state.seats) || !isInt(this.mySeat)) return [];
-  const me = this.state.seats.find((seat) => seat && seat.seat === this.mySeat);
-  return me && isArr(me.legal) ? me.legal : [];
+legalGlyphs() {
+if (!this.state || !isArr(this.state.seats) || !isInt(this.mySeat)) return [];
+const me = this.state.seats.find((seat) => seat && seat.seat === this.mySeat);
+return me && isArr(me.legal) ? me.legal : [];
 }
-  notesFor(seat) { return isInt(seat) ? (this.notesThisWindow.get(seat) || 0) : 0; }
-  bumpNotes(seat, delta) { if (isInt(seat)) this.notesThisWindow.set(seat, max(0, this.notesFor(seat) + delta)); }
-  countPeerNote(seat) { this.bumpNotes(seat, 1); }
-  rememberEcho(stone) {
-  const now = performance.now();
-  this.localEchoes.push({ stone, at: now });
-  this.localEchoes = this.localEchoes.filter((item) => now - item.at < 5000).slice(-16);
+notesFor(seat) { return isInt(seat) ? (this.notesThisWindow.get(seat) || 0) : 0; }
+bumpNotes(seat, delta) { if (isInt(seat)) this.notesThisWindow.set(seat, max(0, this.notesFor(seat) + delta)); }
+countPeerNote(seat) { this.bumpNotes(seat, 1); }
+rememberEcho(stone) {
+const now = performance.now();
+this.localEchoes.push({ stone, at: now });
+this.localEchoes = this.localEchoes.filter((item) => now - item.at < 5000).slice(-16);
 }
-  consumeEcho(stone) {
-  const now = performance.now();
-  this.localEchoes = this.localEchoes.filter((item) => now - item.at < 5000);
-  const index = this.localEchoes.findIndex((item) => item.stone === stone);
-  if (index < 0) return false;
-  this.localEchoes.splice(index, 1);
-  return true;
+consumeEcho(stone) {
+const now = performance.now();
+this.localEchoes = this.localEchoes.filter((item) => now - item.at < 5000);
+const index = this.localEchoes.findIndex((item) => item.stone === stone);
+if (index < 0) return false;
+this.localEchoes.splice(index, 1);
+return true;
 }
-  rollbackEcho(stone) {
-  for (let index = this.localEchoes.length - 1; index >= 0; index--) {
+rollbackEcho(stone) {
+for (let index = this.localEchoes.length - 1; index >= 0; index--) {
     if (this.localEchoes[index].stone === stone) { this.localEchoes.splice(index, 1); return; }
-  }
 }
-  onHorizonDown(event) {
-  if (!this.entered || STAGE || this.overlayOpen()) return;
-  const phase = this.renderer.hitHorizon(event.clientX, event.clientY);
-  if (phase === null) return;
-  event.preventDefault();
-  try { this.canvas.setPointerCapture(event.pointerId); } catch(_){}
-  this.pointer = { id: event.pointerId, x: event.clientX, y: event.clientY, drag: false, visited: new Set([phase]) };
-  this.toggleStep(phase);
 }
-  onHorizonMove(event) {
-  if (!this.pointer || event.pointerId !== this.pointer.id) return;
-  if (!this.pointer.drag && Math.hypot(event.clientX - this.pointer.x, event.clientY - this.pointer.y) < 6) return;
-  event.preventDefault();
-  this.pointer.drag = true;
-  const phase = this.renderer.hitHorizon(event.clientX, event.clientY);
-  if (phase === null || this.pointer.visited.has(phase)) return;
-  this.pointer.visited.add(phase);
-  this.toggleStep(phase);
+onHorizonDown(event) {
+if (!this.entered || STAGE || this.overlayOpen()) return;
+const phase = this.renderer.hitHorizon(event.clientX, event.clientY);
+if (phase === null) return;
+event.preventDefault();
+try { this.canvas.setPointerCapture(event.pointerId); } catch(_){}
+this.pointer = { id: event.pointerId, x: event.clientX, y: event.clientY, drag: false, visited: new Set([phase]) };
+this.toggleStep(phase);
 }
-  onHorizonUp(event) {
-  if (!this.pointer || event.pointerId !== this.pointer.id) return;
-  event.preventDefault();
-  try { this.canvas.releasePointerCapture(event.pointerId); } catch(_){}
-  this.pointer = null;
-  this.scheduleStage();
+onHorizonMove(event) {
+if (!this.pointer || event.pointerId !== this.pointer.id) return;
+if (!this.pointer.drag && Math.hypot(event.clientX - this.pointer.x, event.clientY - this.pointer.y) < 6) return;
+event.preventDefault();
+this.pointer.drag = true;
+const phase = this.renderer.hitHorizon(event.clientX, event.clientY);
+if (phase === null || this.pointer.visited.has(phase)) return;
+this.pointer.visited.add(phase);
+this.toggleStep(phase);
 }
-  applyFrame(frame) {
-  if (!frame || typeof frame.t !== "string") return;
-  try {
+onHorizonUp(event) {
+if (!this.pointer || event.pointerId !== this.pointer.id) return;
+event.preventDefault();
+try { this.canvas.releasePointerCapture(event.pointerId); } catch(_){}
+this.pointer = null;
+this.scheduleStage();
+}
+applyFrame(frame) {
+if (!frame || typeof frame.t !== "string") return;
+try {
     if (frame.t === "welcome") this.onWelcome(frame);
     else if (frame.t === "state") this.onState(frame);
     else if (frame.t === "note") this.onNote(frame);
@@ -2912,104 +2938,104 @@ async enter() {
     else if (frame.t === "reject") this.onReject(frame);
     else if (frame.t === "tablet") { this.renderer.tablet(frame); this.tablet.enqueue(frame); this.safeAudio(() => this.synth.gong()); }
     else if (frame.t === "error" || frame.t === "bye") this.telemetry.notice(frame);
-  } catch (error) { this.reportError(`frame:${frame.t}`, error); }
+} catch (error) { this.reportError(`frame:${frame.t}`, error); }
 }
-  onWelcome(frame) {
-  if (frame.v !== PROTOCOL.wire_version) { this.telemetry.notice({ code: "protocol", reason: "wire version mismatch" }); return; }
-  this.observer = !!frame.observer;
-  if (this.observer) {
+onWelcome(frame) {
+if (frame.v !== PROTOCOL.wire_version) { this.telemetry.notice({ code: "protocol", reason: "wire version mismatch" }); return; }
+this.observer = !!frame.observer;
+if (this.observer) {
     this.mySeat = null; this.renderer.setSelf(null);
     if (this.badge) this.badge.textContent = `${location.origin}/?room=${this.roomId}`;
     this.telemetry.setStatus({ mode: this.transport.mode, status: "open" });
     this.firstState = true; this.lastEventKey = ""; return;
-  }
-  const previousSeat = this.mySeat;
-  this.mySeat = isInt(frame.seat) ? frame.seat : 0;
-  this.myBiome = frame.biome || seatBiome(this.mySeat);
-  if (previousSeat !== null && previousSeat !== this.mySeat) {
+}
+const previousSeat = this.mySeat;
+this.mySeat = isInt(frame.seat) ? frame.seat : 0;
+this.myBiome = frame.biome || seatBiome(this.mySeat);
+if (previousSeat !== null && previousSeat !== this.mySeat) {
     this.stagedSteps.clear(); this.drafts.clear();
-  }
-  this.armedGlyph = null; this.dock.setArmed(null); this.renderer.armedGlyph = null;
-  this.renderer.setStaged(this.stagedSteps); this.renderer.setDrafts(this.drafts);
-  this.renderer.activeStone = this.activeStone;
-  this.myRole = frame.role || seatRole(this.mySeat);
-  this.renderer.setSelf(this.mySeat);
-  this.synth.setSelf(this.mySeat, this.myBiome, this.myRole);
-  this.dock.setPlayerBiome(this.myBiome);
-  this.telemetry.setStatus({ mode: this.transport.mode, status: "open" });
-  this.firstState = true; this.lastEventKey = "";
+}
+this.armedGlyph = null; this.dock.setArmed(null); this.renderer.armedGlyph = null;
+this.renderer.setStaged(this.stagedSteps); this.renderer.setDrafts(this.drafts);
+this.renderer.activeStone = this.activeStone;
+this.myRole = frame.role || seatRole(this.mySeat);
+this.renderer.setSelf(this.mySeat);
+this.synth.setSelf(this.mySeat, this.myBiome, this.myRole);
+this.dock.setPlayerBiome(this.myBiome);
+this.telemetry.setStatus({ mode: this.transport.mode, status: "open" });
+this.firstState = true; this.lastEventKey = "";
 }
   onDraft(frame) {
-  if (STAGE) return;
-  const draft = normaliseDraft(frame);
-  if (!draft || draft.seat === this.mySeat) return;
-  if (draft.visibility === "hidden") this.drafts.delete(draft.seat);
-  else this.drafts.set(draft.seat, draft);
-  this.renderer.setDrafts(this.drafts);
-  if (this.state) this.telemetry.updateRoster(this.state);
+if (STAGE) return;
+const draft = normaliseDraft(frame);
+if (!draft || draft.seat === this.mySeat) return;
+if (draft.visibility === "hidden") this.drafts.delete(draft.seat);
+else this.drafts.set(draft.seat, draft);
+this.renderer.setDrafts(this.drafts);
+if (this.state) this.telemetry.updateRoster(this.state);
 }
   onState(frame) {
-  const previousWindow = this.state ? this.state.window : null;
-  const previousStage = !!(this.state && this.state.stage_present);
-  this.state = normaliseState(frame);
-  if (!this.observer && !STAGE && this.audioOverride === null && !this.synth.muted && this.state.stage_present !== previousStage) {
+const previousWindow = this.state ? this.state.window : null;
+const previousStage = !!(this.state && this.state.stage_present);
+this.state = normaliseState(frame);
+if (!this.observer && !STAGE && this.audioOverride === null && !this.synth.muted && this.state.stage_present !== previousStage) {
     this.setAudioMode(this.state.stage_present ? "controller" : "full", false);
-  }
-  if (this.badge && STAGE) {
+}
+if (this.badge && STAGE) {
     this.badge.hidden = false;
     this.badge.classList.toggle("faded", this.state.seats.filter((seat) => seat.connected).length >= 2);
-  }
-  this.beat.apply(this.state);
-  this.synth.setScore(this.state);
-  if (!this.observer && !isInt(this.mySeat) && isArr(this.state.seats)) {
+}
+this.beat.apply(this.state);
+this.synth.setScore(this.state);
+if (!this.observer && !isInt(this.mySeat) && isArr(this.state.seats)) {
     const mine = this.state.seats.find((seat) => seat && seat.name && seat.name === this.name);
     if (mine) this.mySeat = mine.seat;
-  }
-  this.notesThisWindow = new Map();
-  for (const seat of this.state.seats) {
+}
+this.notesThisWindow = new Map();
+for (const seat of this.state.seats) {
     if (seat && isInt(seat.seat)) this.notesThisWindow.set(seat.seat, num(seat.notes, 0));
-  }
-  const me = this.state.seats.find((seat) => seat && seat.seat === this.mySeat);
-  if (me) {
+}
+const me = this.state.seats.find((seat) => seat && seat.seat === this.mySeat);
+if (me) {
     this.myBiome = me.biome || this.myBiome;
     this.myRole = me.role || this.myRole;
     this.synth.setSelf(this.mySeat, this.myBiome, this.myRole);
-  }
-  if (previousWindow !== this.state.window) {
+}
+if (previousWindow !== this.state.window) {
     this.armedGlyph = null; this.dock.setArmed(null); this.renderer.armedGlyph = null;
     for (const seat of Array.from(this.drafts.keys())) {
       const row = this.state.seats.find((item) => item && item.seat === seat);
       if (!row || !row.connected) this.drafts.delete(seat);
     }
-  }
-  this.renderer.setStaged(this.stagedSteps);
-  if (this.armedGlyph && !this.legalGlyphs().includes(this.armedGlyph)) {
+}
+this.renderer.setStaged(this.stagedSteps);
+if (this.armedGlyph && !this.legalGlyphs().includes(this.armedGlyph)) {
     this.armedGlyph = null; this.dock.setArmed(null); this.renderer.armedGlyph = null;
-  }
-  this.renderer.setDrafts(this.drafts);
-  this.renderer.activeStone = this.activeStone;
-  this.renderer.armedGlyph = this.armedGlyph;
-  this.renderer.setState(this.state);
-  if (this.state.circle && (this.state.circle.fracture || this.state.circle.novelty > 0.45)) {
+}
+this.renderer.setDrafts(this.drafts);
+this.renderer.activeStone = this.activeStone;
+this.renderer.armedGlyph = this.armedGlyph;
+this.renderer.setState(this.state);
+if (this.state.circle && (this.state.circle.fracture || this.state.circle.novelty > 0.45)) {
     this.renderer.habitBreak = performance.now() + 4000;
-  }
-  this.synth.setScore(this.state);
-  this.hud.update(this.state);
-  if (!STAGE && !this.observer) {
+}
+this.synth.setScore(this.state);
+this.hud.update(this.state);
+if (!STAGE && !this.observer) {
     this.dock.setPlayerBiome(this.myBiome);
     this.dock.update(this.state, this.mySeat, this.pendingGlyph, this.glyphLockWindow);
-  }
-  this.telemetry.update(this.state);
-  this.safeAudio(() => this.synth.applyState(this.state));
-  this.animateEvents(this.state);
 }
-  animateEvents(frame) {
-  const list = isArr(frame.events) ? frame.events : [];
-  const key = `${frame.day}|${JSON.stringify(list)}`;
-  if (key === this.lastEventKey) return;
-  this.lastEventKey = key;
-  if (this.firstState) { this.firstState = false; return; }
-  for (const event of list.slice(-6)) {
+this.telemetry.update(this.state);
+this.safeAudio(() => this.synth.applyState(this.state));
+this.animateEvents(this.state);
+}
+animateEvents(frame) {
+const list = isArr(frame.events) ? frame.events : [];
+const key = `${frame.day}|${JSON.stringify(list)}`;
+if (key === this.lastEventKey) return;
+this.lastEventKey = key;
+if (this.firstState) { this.firstState = false; return; }
+for (const event of list.slice(-6)) {
     if (!event || typeof event !== "object") continue;
     this.renderer.event(event);
     if (event.kind === "feast") this.safeAudio(() => this.synth.feast());
@@ -3020,20 +3046,20 @@ async enter() {
     else if (event.kind === "fracture") this.safeAudio(() => this.synth.fracture());
     if (event.kind === "mirror" || event.kind === "fracture") this.renderer.habitBreak = performance.now() + 4000;
     else if (event.kind === "relief") this.safeAudio(() => this.synth.relief());
-  }
+}
 }
   onNote(frame) {
-  const seat = isInt(frame.seat) ? frame.seat : 0;
-  const stone = clamp(round(num(frame.stone, 0)), 0, 4);
-  const phase = ((round(num(frame.beat_phase, 0)) % 16) + 16) % 16;
-  const window = round(num(frame.window, 0));
-  const previous = this.recentNotes[this.recentNotes.length - 1] || null;
-  const mine = seat === this.mySeat;
-  const consumed = mine ? this.consumeEcho(stone) : false;
-  if (mine) {
+const seat = isInt(frame.seat) ? frame.seat : 0;
+const stone = clamp(round(num(frame.stone, 0)), 0, 4);
+const phase = ((round(num(frame.beat_phase, 0)) % 16) + 16) % 16;
+const window = round(num(frame.window, 0));
+const previous = this.recentNotes[this.recentNotes.length - 1] || null;
+const mine = seat === this.mySeat;
+const consumed = mine ? this.consumeEcho(stone) : false;
+if (mine) {
     if (!consumed) this.bumpNotes(seat, 1);
     if (!consumed) this.safeAudio(() => this.synth.playIncoming(stone, seat));
-  } else {
+} else {
     this.countPeerNote(seat);
     this.safeAudio(() => this.synth.playIncoming(stone, seat));
     if (previous && previous.seat !== seat) this.renderer.flare(previous.seat, seat, 0.45, false);
@@ -3042,16 +3068,16 @@ async enter() {
       this.renderer.flare(answer.seat, seat, answer.weight, answer.complementary);
       if (answer.complementary) this.safeAudio(() => this.synth.playInterlock(answer.seat, seat, answer.stone, stone));
     }
-  }
-  if (!consumed) this.renderer.note(seat, stone, phase);
-  const now = performance.now();
-  this.recentNotes.push({ seat, stone, phase, window, at: now });
-  this.recentNotes = this.recentNotes.filter((item) => now - item.at < 9000).slice(-16);
-  if (this.state) this.telemetry.updateRoster(this.state);
+}
+if (!consumed) this.renderer.note(seat, stone, phase);
+const now = performance.now();
+this.recentNotes.push({ seat, stone, phase, window, at: now });
+this.recentNotes = this.recentNotes.filter((item) => now - item.at < 9000).slice(-16);
+if (this.state) this.telemetry.updateRoster(this.state);
 }
   findAnswer(seat, phase, window, stone) {
-  let best = null;
-  for (let index = this.recentNotes.length - 1; index >= 0; index--) {
+let best = null;
+for (let index = this.recentNotes.length - 1; index >= 0; index--) {
     const item = this.recentNotes[index];
     if (!item || item.seat === seat || item.window !== window) continue;
     const gap = (phase - item.phase + 16) % 16;
@@ -3062,82 +3088,82 @@ async enter() {
     const complementary = step === 2 || step === 3;
     const candidate = { seat: item.seat, stone: item.stone, weight, complementary, gap };
     if (!best || candidate.gap < best.gap) best = candidate;
-  }
-  return best;
 }
-  onGlyph(frame) {
-  if (frame.seat === this.mySeat) {
+return best;
+}
+onGlyph(frame) {
+if (frame.seat === this.mySeat) {
     this.armedGlyph = null; this.dock.setArmed(null); this.renderer.armedGlyph = null;
     this.dock.update(this.state, this.mySeat, this.pendingGlyph, this.glyphLockWindow);
-  } else {
+} else {
     this.safeAudio(() => this.synth.playGlyph(frame.intent, frame.seat));
-  }
-  this.renderer.glyph(frame);
 }
-  onReject(frame) {
-  this.pendingGlyph = null;
-  this.glyphLockWindow = null;
-  this.dock.setBusy(false);
-  if (frame.intent || ["bad_stage", "unavailable", "bad_glyph"].includes(frame.code)) {
+this.renderer.glyph(frame);
+}
+onReject(frame) {
+this.pendingGlyph = null;
+this.glyphLockWindow = null;
+this.dock.setBusy(false);
+if (frame.intent || ["bad_stage", "unavailable", "bad_glyph"].includes(frame.code)) {
     this.armedGlyph = null; this.dock.setArmed(null); this.renderer.armedGlyph = null;
     this.syncStaged();
-  }
-  this.dock.reject(frame.intent || "");
-  this.safeAudio(() => this.synth.thud());
-  this.telemetry.notice({ code: frame.code || "reject", reason: frame.reason || "" });
 }
-  reportError(source, error) {
-  this.lastError = error;
-  const reason = error && error.message ? error.message : String(error || "handler error");
-  this.telemetry.notice({ code: "diagnostic", reason: `${source}: ${reason}` });
-  if (console && console.error) console.error("SIMULACRUM", source, error);
+this.dock.reject(frame.intent || "");
+this.safeAudio(() => this.synth.thud());
+this.telemetry.notice({ code: frame.code || "reject", reason: frame.reason || "" });
 }
-  safeAudio(fn) {
-  try { return fn(); } catch (error) { this.reportError("audio", error); return undefined; }
+reportError(source, error) {
+this.lastError = error;
+const reason = error && error.message ? error.message : String(error || "handler error");
+this.telemetry.notice({ code: "diagnostic", reason: `${source}: ${reason}` });
+if (console && console.error) console.error("SIMULACRUM", source, error);
 }
-  toggleTelemetry() { if (this.tablet.open) return; this.telemetry.toggle(); }
+safeAudio(fn) {
+try { return fn(); } catch (error) { this.reportError("audio", error); return undefined; }
+}
+toggleTelemetry() { if (this.tablet.open) return; this.telemetry.toggle(); }
   cycleAudio() {
-  if (STAGE) { this.setAudioMode(this.audioMode() === "muted" ? "full" : "muted"); return; }
-  const modes = ["full", "controller", "muted"];
-  this.setAudioMode(modes[(modes.indexOf(this.audioMode()) + 1) % 3]);
+if (STAGE) { this.setAudioMode(this.audioMode() === "muted" ? "full" : "muted"); return; }
+const modes = ["full", "controller", "muted"];
+this.setAudioMode(modes[(modes.indexOf(this.audioMode()) + 1) % 3]);
 }
   audioMode() { return this.synth.muted ? "muted" : this.synth.controller ? "controller" : "full"; }
-  setAudioMode(mode, override = true) {
-  if (override) this.audioOverride = mode;
-  this.synth.setController(mode === "controller");
-  this.synth.setMuted(mode === "muted");
-  this.hud.setAudioMode(mode);
-  this.telemetry.notice({ code: mode });
+setAudioMode(mode, override = true) {
+if (override) this.audioOverride = mode;
+this.synth.setController(mode === "controller");
+this.synth.setMuted(mode === "muted");
+this.hud.setAudioMode(mode);
+this.telemetry.notice({ code: mode });
 }
-  toggleMute() { this.setAudioMode(this.synth.muted ? "full" : "muted"); }
-  toggleHeartbeat() {
-  const enabled = this.synth.toggleHeartbeat();
-  this.telemetry.setHeartbeat(enabled);
-  this.telemetry.notice({ code: enabled ? "heartbeat on" : "heartbeat off" });
+toggleMute() { this.setAudioMode(this.synth.muted ? "full" : "muted"); }
+toggleHeartbeat() {
+const enabled = this.synth.toggleHeartbeat();
+this.telemetry.setHeartbeat(enabled);
+this.telemetry.notice({ code: enabled ? "heartbeat on" : "heartbeat off" });
 }
-  overlayOpen() { return this.telemetry.open || this.tablet.open; }
-  closeOverlay() { if (this.tablet.open) this.tablet.dismiss(); else this.telemetry.hide(); }
-  reconnect() { this.transport.reconnect(); this.telemetry.notice({ code: "reconnect" }); }
-  leave() {
-  this.transport.leave();
-  this.pendingGlyph = null; this.glyphLockWindow = null;
-  this.dock.setBusy(false);
-  this.telemetry.notice({ code: "leave" });
+overlayOpen() { return this.telemetry.open || this.tablet.open; }
+closeOverlay() { if (this.tablet.open) this.tablet.dismiss(); else this.telemetry.hide(); }
+reconnect() { this.transport.reconnect(); this.telemetry.notice({ code: "reconnect" }); }
+leave() {
+this.transport.leave();
+this.pendingGlyph = null; this.glyphLockWindow = null;
+this.dock.setBusy(false);
+this.telemetry.notice({ code: "leave" });
 }
-  resetRoom() { this.transport.resetRoom(); this.telemetry.notice({ code: "reset" }); }
-  startLoop() {
-  if (this.frameHandle !== null) return;
-  this.lastFrame = performance.now();
-  const tick = (now) => {
+resetRoom() { this.transport.resetRoom(); this.telemetry.notice({ code: "reset" }); }
+startLoop() {
+if (this.frameHandle !== null) return;
+this.lastFrame = performance.now();
+const tick = (now) => {
     this.frameHandle = requestAnimationFrame(tick);
     const dt = Math.min(50, max(0, now - this.lastFrame));
     this.lastFrame = now;
     this.renderer.draw(now, dt);
-  };
-  this.frameHandle = requestAnimationFrame(tick);
+};
+this.frameHandle = requestAnimationFrame(tick);
 }
-  stopLoop() {
-  if (this.frameHandle !== null) { cancelAnimationFrame(this.frameHandle); this.frameHandle = null; }
+stopLoop() {
+if (this.frameHandle !== null) { cancelAnimationFrame(this.frameHandle); this.frameHandle = null; }
 }
 }
 

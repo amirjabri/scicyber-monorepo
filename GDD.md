@@ -433,3 +433,34 @@ surplus settles at `0.3571` (= `0.10 / 0.28`). A biome seeded at `eco 0.20`,
     of JS indentation removed. The final file is **155,793 bytes**, leaving
     **8,047 bytes** free under 160 KiB for the upcoming icaro DSP upgrade, and
     every M5/M5.3/M5.4 static guard remains asserted.
+
+### M5.5b implementation notes (icaro WebAudio DSP)
+
+43. **Master headroom, Just Intonation, shacapa and formants.** The old
+    `-18/6` compressor is retuned in place as `masterComp` (`-14/12/4`,
+    `0.008` attack, `0.18` release) between the final synth sum and the
+    destination; `applyDamping`, `voiceGain(seat)` and the mute gain are
+    unchanged. `JI12` is the twelve pure ratios `[1,16/15,9/8,6/5,5/4,4/3,
+    45/32,3/2,8/5,5/3,9/5,15/8]`; `stoneHz` derives the semitone offset and
+    octave from `PROTOCOL.pentatonic_midi[0]` and blends 12-TET to JI by
+    `jiMix = clamp((0.65*harmony + 0.35*(d_eff-1)/3) * (1 - 0.7*clash), 0, 1)`.
+    Ensemble voices and phone `playLocal` previews both use `stoneHz`. One
+    shared 0.4 s smoothed-noise buffer drives sample-accurate shacapa flicks
+    (`2400 -> 4600 Hz`, `Q 2.6`, 85 ms, phases `&3`) and back-swishes
+    (`4800 -> 3000 Hz`, `Q 3.2`, 55 ms, phases `&1`, deterministic ±5 ms),
+    scaled by `circle.velocity`. River-Clay voices use two parallel formants
+    (`Q 5.5`/`7.5 x 0.65`) across `mm/oo/ah/ee`, a 75 ms previous-pitch scoop
+    clamped ±5 semitones, a 6 % sigh above 0.42 s, and one shared 5.2 Hz
+    vibrato oscillator with explicit per-note detune disconnects.
+44. **Theta anti-leak and byte budget.** One persistent sine LFO snaps to the
+    nearest integer beat multiple inside `4.5..6.8 Hz` and modulates the drone
+    filter (`thetaF`) and a unity `amp` node downstream of `setGate`
+    (`thetaA`). `setController(true)` / `setMuted(true)` ramp both taps to
+    `0` (`setTargetAtTime(0, now, 0.12)`), so Controller phones stay silent
+    between local touches. The feature adds 4 static guards and lands the
+    client at **158,559 bytes** (2,766 bytes net over the 155,793 baseline,
+    under the untouched `<=159,500` gate), with 5,281 bytes free under 160 KiB;
+    the measured reclamation is a level of JS body dedent in BeatSync,
+    Reverb/Drone, StageRenderer, TelemetryDrawer, SynthEngine,
+    TabletOverlay/App and the transport classes, with every test anchor
+    indentation preserved.

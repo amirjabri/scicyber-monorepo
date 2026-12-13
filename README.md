@@ -94,8 +94,11 @@ Trickster, and `state.ancestor` (the latest sealed Clay Tablet drawn as the
 deepest-octave watermark with *Wayeb'* shimmer). M5.5 adds the optional
 `join.observer` handshake, player-only draft fan-out, the `observer_readonly`
 guard, `state.stage_present`, wide-display stage mode and Controller Audio; the
-client is **155,793 bytes**, leaving 8,047 bytes free under the 160 KiB cap for
-the upcoming icaro DSP upgrade. The server serializes join/leave/reconnect
+client is **158,559 bytes**, leaving 5,281 bytes free under the 160 KiB cap. The
+M5.5b *icaro* DSP adds a `masterComp` headroom bus, scale-agnostic Just
+Intonation (`stoneHz`), a shared noise-buffer shacapa rattle, vowel-formant
+River-Clay voices with a shared 5.2 Hz vibrato, and a beat-locked theta drone LFO
+that is hard-gated off in Controller/Muted modes. The server serializes join/leave/reconnect
 fan-out and protects a reconnected seat from its old socket finalizer. The make
 targets use the module-level ASGI app (`daykeeper_world.server:app`). The package
 declares `websockets>=12`: base Uvicorn serves HTTP without it but rejects live

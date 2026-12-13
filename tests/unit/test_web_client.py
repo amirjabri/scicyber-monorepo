@@ -593,6 +593,105 @@ def test_m55_index_size_headroom() -> None:
     assert 8 * 1024 < size <= 159_500, size
 
 
+ICARO_BASELINE = 155_793
+
+
+def test_m55b_master_headroom_and_just_intonation() -> None:
+    text = _text()
+    assert "this.masterComp = this.ctx.createDynamicsCompressor();" in text
+    for value in (
+        "this.masterComp.threshold.value = -14;",
+        "this.masterComp.knee.value = 12;",
+        "this.masterComp.ratio.value = 4;",
+        "this.masterComp.attack.value = 0.008;",
+        "this.masterComp.release.value = 0.18;",
+        "this.master.connect(this.masterComp);",
+        "this.masterComp.connect(this.ctx.destination);",
+    ):
+        assert value in text, value
+    assert "this.limiter" not in text
+    assert "mixBus" not in text
+    assert "applyDamping" in text and "voiceGain(seat)" in text
+    for ratio in ("16/15", "9/8", "6/5", "5/4", "4/3", "45/32", "3/2", "8/5", "5/3", "9/5", "15/8"):
+        assert ratio in text, ratio
+    assert "JI12" in text and "stoneHz(stone)" in text
+    assert "d=m-PROTOCOL.pentatonic_midi[0]" in text
+    assert "Math.pow(2,o)*JI12[s]" in text
+    assert "(0.65 * this.harmony + 0.35 * (this.dEff - 1) / 3) * (1 - 0.7 * this.clash)" in text
+    assert "const pitch = this.stoneHz(index);" in text
+    assert (
+        "playLocal(stone) { this.playNote(stone, this.mySeat, this.myBiome, this.myRole, true); }"
+        in text
+    )
+
+
+def test_m55b_shacapa_leaf_rattle() -> None:
+    text = _text()
+    for marker in (
+        "initIcaro(){",
+        "playShacapa(){",
+        ".35*v+.65",
+        "(p&3)===0",
+        "(p&1)===1",
+        "2400",
+        "4600",
+        "4800",
+        "3000",
+        "?2.6:3.2",
+        "start+.007",
+        "%0.36",
+        "(((p*7)%11)-5)/1000",
+        "if(this.controller||this.muted||!this.leafBuf||!this.shacAmt||!this.ctx)return;",
+        "g.connect(this.reverb.input);",
+        "tail.connect(this.master);",
+    ):
+        assert marker in text, marker
+
+
+def test_m55b_vocal_formants_and_theta_anti_leak() -> None:
+    text = _text()
+    for marker in (
+        "FORMANTS",
+        "[300,870]",
+        "[320,750]",
+        "[730,1090]",
+        "[280,2250]",
+        "b1.Q.value=5.5",
+        "b2.Q.value=7.5",
+        "sg.gain.value=.28",
+        "tg.gain.value=.72",
+        "g2.gain.value=.65",
+        "new Float32Array(7)",
+        "-5,5",
+        "now+.075",
+        "dur>=0.42",
+        "b*.94",
+        "5.2",
+        "gateIcaro",
+        "thetaF",
+        "thetaA",
+        "4.5",
+        "6.8",
+        "Math.round(5.5/",
+        "gateIcaro(!this.controller && !this.muted)",
+        "vg.connect(saw.detune);",
+        "vg.connect(tri.detune);",
+        "this.vib.disconnect(vg)",
+        "this.vib.disconnect(voice.vib);",
+        "isLocal, when);",
+    ):
+        assert marker in text, marker
+    assert "v=clamp((k*.75+.25*a)*3,0,3)" in text
+    assert "Math.min(2,Math.floor(v))" in text
+    assert "const st=Math.max(20," in text
+
+
+def test_m55b_size_budget() -> None:
+    size = len(_text().encode("utf-8"))
+    assert size <= ICARO_BASELINE + 3_000, size
+    assert size <= 159_500, size
+
+
 def _scan_javascript(source: str) -> list[str]:
     """Balance brackets outside strings, templates, comments and regex literals."""
     stack: list[str] = []
